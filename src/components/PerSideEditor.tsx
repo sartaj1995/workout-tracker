@@ -1,6 +1,6 @@
 import { formatSets, plural } from '../lib/calc'
+import { dayLabel, daysAt } from '../lib/places'
 import { useStore } from '../lib/store'
-import { DAYS } from '../data/parse'
 import { Sheet, Toggle } from './ui'
 
 /**
@@ -17,7 +17,7 @@ import { Sheet, Toggle } from './ui'
  */
 export function PerSideEditor({ onClose }: { onClose: () => void }) {
   const store = useStore()
-  const counts = store.state.catalog.filter(
+  const counts = store.place.catalog.filter(
     (d) => !d.retired && d.metric === 'weight_reps' && d.unit === 'kg',
   )
   const on = counts.filter((d) => d.perSide).length
@@ -34,20 +34,20 @@ export function PerSideEditor({ onClose }: { onClose: () => void }) {
         <code>12.5x13</code> is thirteen per arm, leave it if thirteen is the whole set.
       </p>
 
-      {DAYS.map((day) => {
+      {daysAt(store.place).map((day) => {
         const group = counts.filter((d) => d.day === day.id)
         if (group.length === 0) return null
         return (
           <div key={day.id}>
-            <p className="section-title">{day.label}</p>
+            <p className="section-title">{dayLabel(store.place, day.id)}</p>
             <div className="list-card">
               {group.map((d) => (
                 <div className="setting per-side-row" key={d.id}>
                   <label>
                     {d.name}
                     <small>
-                      {store.state.seeds[d.id]?.length
-                        ? formatSets(store.state.seeds[d.id], d)
+                      {store.place.seeds[d.id]?.length
+                        ? formatSets(store.place.seeds[d.id], d)
                         : 'No history yet'}
                     </small>
                   </label>

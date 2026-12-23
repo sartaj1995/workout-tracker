@@ -13,6 +13,13 @@ export const DAYS: { id: DayId; label: string; rotation: boolean }[] = [
   { id: 'upper', label: 'Upper', rotation: false },
 ]
 
+/** "Pull", or "Pull: Workout 1" where a place has its own name for the day. */
+function readHeading(text: string): { id: DayId; name?: string } | null {
+  const match = /^([a-z]+)\s*(?::\s*(.*))?$/i.exec(text)
+  const day = match && DAYS.find((d) => d.label.toLowerCase() === match[1].toLowerCase())
+  return day ? { id: day.id, name: match[2] || undefined } : null
+}
+
 export function slugify(name: string): string {
   return name
     .toLowerCase()
@@ -26,7 +33,13 @@ const num = (s: string | undefined): number | null => {
   return Number.isFinite(n) ? n : null
 }
 
-/** "70x8+55x3+45x3" -> one set with two drops. "38" -> a bare number. */
+/**
+ * "70x8+55x3+45x3" -> one set with two drops. "38" -> a bare number.
+ *
+ * "10x15+5" is five more at the same weight: what follows the "+" is done
+ * differently rather than lighter, like both arms together and then one at a
+ * time.
+ */
 function parseToken(token: string, metric: Metric): WorkSet | null {
   const parts = token.split('+').filter(Boolean)
   if (parts.length === 0) return null
@@ -48,9 +61,11 @@ function parseToken(token: string, metric: Metric): WorkSet | null {
   }
 
   const head = toSet(parts[0])
+  let weight = head.weight
   head.drops = parts.slice(1).map((p) => {
     const s = toSet(p)
-    return { weight: s.weight, reps: s.reps }
+    weight = s.weight ?? weight
+    return { weight, reps: s.reps }
   })
   return head
 }
@@ -58,7 +73,10 @@ function parseToken(token: string, metric: Metric): WorkSet | null {
 export interface ParsedNotes {
   defs: ExerciseDef[]
   seeds: Record<string, WorkSet[]>
+  /** Only the days with a heading, in the order the notes list them. */
   dayPlan: Record<string, DayPlanEntry[]>
+  /** Days given a name of their own in the heading. */
+  dayNames: Partial<Record<DayId, string>>
   /**
    * Lines that parsed to nothing. Harmless when the notes ship with the build
    * and you'd notice on the next deploy; worth saying out loud once they're
@@ -74,17 +92,22 @@ export interface ParsedNotes {
  * deleting one and creating another — severing every session, chart and best
  * from it. Holding the original id keeps the history, the notes you've added
  * and any entry in `OVERRIDES` attached to the exercise you actually meant.
+ *
+ * `scope` goes in front of every id minted here, so a machine at one place
+ * can't land on the history of a namesake somewhere else. The first place has
+ * none, which is what every id saved before places existed already looks like.
  */
 export function parseNotes(
   raw: string = RAW_NOTES,
   renames: Record<string, string> = {},
+  scope = '',
 ): ParsedNotes {
   const defs: ExerciseDef[] = []
   const seeds: Record<string, WorkSet[]> = {}
   const dayPlan: Record<string, DayPlanEntry[]> = {}
+  const dayNames: Partial<Record<DayId, string>> = {}
   const warnings: string[] = []
-  const idFor = (name: string) => renames[slugify(name)] ?? slugify(name)
-  for (const d of DAYS) dayPlan[d.id] = []
+  const idFor = (name: string) => renames[slugify(name)] ?? scope + slugify(name)
 
   let day: DayId | null = null
   let optional = false
@@ -100,9 +123,11 @@ export function parseNotes(
       continue
     }
 
-    const heading = DAYS.find((d) => d.label.toLowerCase() === text.toLowerCase())
+    const heading = readHeading(text)
     if (heading) {
       day = heading.id
+      dayPlan[day] ??= []
+      if (heading.name) dayNames[day] = heading.name
       optional = false
       sawBlank = false
       pendingOr = false
@@ -115,7 +140,11 @@ export function parseNotes(
     }
 
     if (!day) {
-      warnings.push(`"${text}" is above the first day heading, so nothing reads it.`)
+      warnings.push(
+        text.includes(' - ')
+          ? `"${text}" is above the first day heading, so nothing reads it.`
+          : `"${text}" isn't a day the app knows. Put the closest one in front, like "Pull: ${text}".`,
+      )
       continue
     }
 
@@ -138,7 +167,7 @@ export function parseNotes(
         dayPlan[day].push({ id: refId, optional })
       } else {
         warnings.push(
-          `"${text}" was dropped — a line with no " - " reuses an exercise from an earlier day, and there isn't one by that name.`,
+          `"${text}" was dropped — a line with no " - " reuses an exercise from an earlier day, and there isn't one by that name. If it's a day, put the closest one in front, like "Pull: ${text}".`,
         )
       }
       continue
@@ -157,6 +186,9 @@ export function parseNotes(
     // "plate" in front of the sets means the numbers are pin positions, not kg.
     const plate = /^plate\s+/i.test(rest)
     rest = rest.replace(/^plate\s+/i, '')
+    // "db" there means dumbbells, which most names don't say.
+    const dumbbell = /^db\b/i.test(rest) || undefined
+    rest = rest.replace(/^db\b\s*/i, '')
 
     const id = idFor(name)
     const override = OVERRIDES[id] ?? {}
@@ -173,7 +205,9 @@ export function parseNotes(
       : timed
         ? 'time'
         : 'reps'
-    const metric: Metric = override.metric ?? inferred
+    // Looked up by name as well as id: a hang is timed wherever you do it.
+    // The unit isn't, because plate numbers belong to one particular machine.
+    const metric: Metric = override.metric ?? OVERRIDES[slugify(name)]?.metric ?? inferred
     const unit: Unit = override.unit ?? (plate ? 'plate' : 'kg')
 
     const sets = tokens.map((t) => parseToken(t, metric)).filter((s): s is WorkSet => s !== null)
@@ -205,12 +239,12 @@ export function parseNotes(
     }
     pendingOr = false
 
-    defs.push({ id, name, day, optional, choiceId, metric, unit, note, targetSets: Math.max(sets.length, 3) })
+    defs.push({ id, name, day, optional, choiceId, metric, unit, dumbbell, note, targetSets: Math.max(sets.length, 3) })
     seeds[id] = sets
     dayPlan[day].push({ id, optional })
   }
 
-  return { defs: stabiliseChoiceIds(defs), seeds, dayPlan, warnings }
+  return { defs: stabiliseChoiceIds(defs), seeds, dayPlan, dayNames, warnings }
 }
 
 /**

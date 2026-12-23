@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import { formatClock, formatDate, formatSets, plural, sessionVolume, startOfDay } from '../lib/calc'
+import { dayLabel, placeOf } from '../lib/places'
 import { useStore } from '../lib/store'
 import { DAY_COLOR } from '../lib/theme'
-import type { Activity, Session } from '../lib/types'
-import { DAYS } from '../data/parse'
+import type { Activity, AppState, Session } from '../lib/types'
 import {
   ConfirmDeleteSession,
   EditExercise,
   EditSessionDate,
   EditSessionNote,
+  EditSessionPlace,
 } from './EditSession'
 import { Icon } from './Icon'
 import { ConfirmDeleteActivity, LogActivity } from './LogActivity'
@@ -33,7 +34,7 @@ export function HistoryView() {
   const undoToast = undo ? (
     <UndoDelete
       id={undo.kind === 'session' ? undo.session.id : undo.activity.id}
-      message={undoMessage(undo)}
+      message={undoMessage(undo, store.state)}
       onUndo={() => {
         if (undo.kind === 'session') store.restoreSession(undo.session)
         else store.restoreActivity(undo.activity)
@@ -122,11 +123,11 @@ type Undone =
   | { kind: 'session'; session: Session }
   | { kind: 'activity'; activity: Activity }
 
-function undoMessage(undone: Undone): string {
+function undoMessage(undone: Undone, state: AppState): string {
   if (undone.kind === 'activity') {
     return `${undone.activity.name} on ${formatDate(undone.activity.at)} deleted`
   }
-  const label = DAYS.find((d) => d.id === undone.session.day)?.label ?? undone.session.day
+  const label = dayLabel(placeOf(state, undone.session), undone.session.day)
   return `${label} workout from ${formatDate(undone.session.startedAt)} deleted`
 }
 
@@ -226,7 +227,10 @@ function SessionCard({
   const [noting, setNoting] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [dating, setDating] = useState(false)
-  const label = DAYS.find((d) => d.id === session.day)?.label ?? session.day
+  const [placing, setPlacing] = useState(false)
+  const place = placeOf(store.state, session)
+  const placeName = store.state.places.length > 1 ? place?.name : undefined
+  const label = dayLabel(place, session.day)
   const sets = session.entries.reduce((n, e) => n + e.sets.length, 0)
   const mins = session.finishedAt
     ? Math.round((session.finishedAt - session.startedAt) / 60000)
@@ -242,7 +246,10 @@ function SessionCard({
       >
         <span className="hist__badge">{label}</span>
         <span className="hist__body">
-          <span className="hist__title">{formatDate(session.startedAt)}</span>
+          <span className="hist__title">
+            {formatDate(session.startedAt)}
+            {placeName ? <span className="hist__place"> · {placeName}</span> : null}
+          </span>
           <span className="hist__meta">
             {plural(session.entries.length, 'exercise')} · {plural(sets, 'set')}
             {mins !== null ? ` · ${mins} min` : ''}
@@ -287,6 +294,11 @@ function SessionCard({
               </span>
             ) : null}
             <div className="spacer" />
+            {store.state.places.length > 1 ? (
+              <button className="chip" onClick={() => setPlacing(true)}>
+                <Icon name="mapPin" size={14} /> change place
+              </button>
+            ) : null}
             <button className="chip" onClick={() => setDating(true)}>
               <Icon name="calendar" size={14} /> change date
             </button>
@@ -305,6 +317,7 @@ function SessionCard({
         />
       ) : null}
       {noting ? <EditSessionNote session={session} onClose={() => setNoting(false)} /> : null}
+      {placing ? <EditSessionPlace session={session} onClose={() => setPlacing(false)} /> : null}
       {dating ? <EditSessionDate session={session} onClose={() => setDating(false)} /> : null}
       {deleting ? (
         <ConfirmDeleteSession

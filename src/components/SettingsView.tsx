@@ -1,27 +1,51 @@
 import { useRef, useState } from 'react'
-import { plateBreakdown } from '../lib/calc'
+import { plateBreakdown, plural } from '../lib/calc'
 import { useStore } from '../lib/store'
 import { countRows, downloadCsv } from '../lib/csv'
-import { downloadBackup, freshState, readBackup } from '../lib/storage'
+import { MAIN } from '../lib/places'
+import { downloadBackup, forgetOriginal, freshState, readBackup } from '../lib/storage'
 import { DriveCard } from './DriveCard'
 import { NotesEditor } from './NotesEditor'
 import { PerSideEditor } from './PerSideEditor'
 import { Icon } from './Icon'
 import { NumberField, Toggle } from './ui'
 
-export function SettingsView({ onTestAlert }: { onTestAlert: () => void }) {
+export function SettingsView({
+  onTestAlert,
+  onPlaces,
+}: {
+  onTestAlert: () => void
+  onPlaces: () => void
+}) {
   const store = useStore()
   const { prefs } = store.state
+  const { gear } = store.place
+  // Only worth saying which place a setting is for once there's more than one.
+  const atPlace = store.state.places.length > 1 ? ` · ${store.place.name}` : ''
   const fileRef = useRef<HTMLInputElement>(null)
   const [target, setTarget] = useState<number | null>(60)
   const [status, setStatus] = useState<string | null>(null)
   const [editingNotes, setEditingNotes] = useState(false)
   const [editingPerSide, setEditingPerSide] = useState(false)
 
-  const breakdown = target === null ? null : plateBreakdown(target, prefs.barWeight, prefs.plates)
+  const breakdown = target === null ? null : plateBreakdown(target, gear.barWeight, gear.plates)
 
   return (
     <div className="screen">
+      <div className="section-title">Where you train</div>
+      <div className="card">
+        <button className="btn block" onClick={onPlaces}>
+          <Icon name="mapPin" size={17} /> {store.place.name}
+        </button>
+        <button className="btn block" style={{ marginTop: 8 }} onClick={() => setEditingNotes(true)}>
+          <Icon name="pencil" size={17} /> Edit exercises
+        </button>
+        <p className="tiny muted" style={{ marginBottom: 0 }}>
+          Exercises, equipment and last-time numbers belong to the place. Everything else here goes
+          with you.
+        </p>
+      </div>
+
       <div className="section-title">Rest timer</div>
       <div className="card">
         <div className="setting">
@@ -116,24 +140,58 @@ export function SettingsView({ onTestAlert }: { onTestAlert: () => void }) {
         <div className="setting">
           <label>
             Weight jump
-            <small>Smallest increase you can actually make (kg)</small>
+            <small>Smallest increase you can actually make (kg){atPlace}</small>
           </label>
           <input
             type="number"
             inputMode="decimal"
             step="0.5"
-            value={prefs.weightStep}
-            onChange={(e) => store.setPrefs({ weightStep: Number(e.target.value) || 0 })}
+            value={gear.weightStep}
+            onChange={(e) => store.setGear({ weightStep: Number(e.target.value) || 0 })}
+          />
+        </div>
+        <div className="setting">
+          <label htmlFor="max-dumbbell">
+            Heaviest dumbbell
+            <small>Once you're on it, the app suggests more reps instead (kg){atPlace}</small>
+          </label>
+          <input
+            id="max-dumbbell"
+            type="number"
+            inputMode="decimal"
+            step="0.5"
+            placeholder="none"
+            value={gear.maxDumbbell ?? ''}
+            onChange={(e) =>
+              store.setGear({ maxDumbbell: e.target.value ? Number(e.target.value) : undefined })
+            }
+          />
+        </div>
+        <div className="setting">
+          <label htmlFor="dumbbell-step">
+            Dumbbell jump
+            <small>From one pair to the next, if it isn't the weight jump (kg){atPlace}</small>
+          </label>
+          <input
+            id="dumbbell-step"
+            type="number"
+            inputMode="decimal"
+            step="0.5"
+            placeholder={String(gear.weightStep)}
+            value={gear.dumbbellStep ?? ''}
+            onChange={(e) =>
+              store.setGear({ dumbbellStep: e.target.value ? Number(e.target.value) : undefined })
+            }
           />
         </div>
       </div>
 
-      <div className="section-title">Plate calculator</div>
+      <div className="section-title">Plate calculator{atPlace}</div>
       <div className="card">
         <div className="setting">
           <label>
             Target total
-            <small>Bar {prefs.barWeight} kg · plates {prefs.plates.join(', ')}</small>
+            <small>Bar {gear.barWeight} kg · plates {gear.plates.join(', ')}</small>
           </label>
           <div style={{ width: 110 }}>
             <NumberField value={target} onChange={setTarget} caption="kg" />
@@ -161,8 +219,8 @@ export function SettingsView({ onTestAlert }: { onTestAlert: () => void }) {
             type="number"
             inputMode="decimal"
             step="0.5"
-            value={prefs.barWeight}
-            onChange={(e) => store.setPrefs({ barWeight: Number(e.target.value) || 0 })}
+            value={gear.barWeight}
+            onChange={(e) => store.setGear({ barWeight: Number(e.target.value) || 0 })}
           />
         </div>
         <div className="setting">
@@ -171,11 +229,14 @@ export function SettingsView({ onTestAlert }: { onTestAlert: () => void }) {
             <small>Comma separated, per side</small>
           </label>
           <input
+            // Uncontrolled, so switching place has to replace it outright or
+            // the old one's plates would be saved onto the new one.
+            key={store.place.id}
             type="text"
             style={{ width: 150 }}
-            defaultValue={prefs.plates.join(', ')}
+            defaultValue={gear.plates.join(', ')}
             onBlur={(e) =>
-              store.setPrefs({
+              store.setGear({
                 plates: e.target.value
                   .split(',')
                   .map((v) => Number(v.trim()))
@@ -234,9 +295,6 @@ export function SettingsView({ onTestAlert }: { onTestAlert: () => void }) {
             e.target.value = ''
           }}
         />
-        <button className="btn block" style={{ marginTop: 8 }} onClick={() => setEditingNotes(true)}>
-          <Icon name="pencil" size={17} /> Edit exercises
-        </button>
         <button
           className="btn block"
           style={{ marginTop: 8 }}
@@ -247,7 +305,7 @@ export function SettingsView({ onTestAlert }: { onTestAlert: () => void }) {
         <p className="tiny muted" style={{ marginBottom: 0 }}>
           Dumbbell and one-arm work moves twice what you write down. Tell Workload which is which.
         </p>
-        {store.state.notes !== undefined ? (
+        {store.place.id === MAIN && store.place.notes !== undefined ? (
           <p className="tiny muted" style={{ marginBottom: 0 }}>
             You're on notes you edited in the app. Deploying a new{' '}
             <code>notes.ts</code> won't change them — Edit exercises can put you back on it.
@@ -267,7 +325,12 @@ export function SettingsView({ onTestAlert }: { onTestAlert: () => void }) {
           className="btn block danger"
           style={{ marginTop: 8 }}
           onClick={() => {
-            if (confirm('Erase every saved workout and start over? Export a backup first.')) {
+            if (
+              confirm(
+                'Erase every saved workout and every place, and start over? Export a backup first.',
+              )
+            ) {
+              forgetOriginal()
               store.replaceState(freshState())
               setStatus('Everything reset.')
             }
@@ -283,7 +346,8 @@ export function SettingsView({ onTestAlert }: { onTestAlert: () => void }) {
       </div>
 
       <p className="tiny muted" style={{ textAlign: 'center' }}>
-        {store.state.catalog.length} exercises · {store.state.sessions.length} saved workouts
+        {plural(store.place.catalog.length, 'exercise')}
+        {store.state.places.length > 1 ? ` at ${store.place.name}` : ''} · {store.state.sessions.length} saved workouts
       </p>
 
       {editingNotes ? <NotesEditor onClose={() => setEditingNotes(false)} /> : null}

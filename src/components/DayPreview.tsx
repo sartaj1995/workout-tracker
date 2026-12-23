@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { formatSets, plural, relativeDay } from '../lib/calc'
+import { dayLabel } from '../lib/places'
 import { resolveDay } from '../lib/plan'
 import { useStore } from '../lib/store'
 import { DAY_COLOR } from '../lib/theme'
 import type { DayId } from '../lib/types'
-import { DAYS } from '../data/parse'
 import { Icon } from './Icon'
 import { Sheet } from './ui'
 
@@ -26,14 +26,14 @@ export function DayPreview({
   const [confirmSwitch, setConfirmSwitch] = useState(false)
   const { active, sessions } = store.state
 
-  const meta = DAYS.find((d) => d.id === day)
-  const core = resolveDay(store.state, day, false)
-  const extras = resolveDay(store.state, day, true)
+  const label = dayLabel(store.place, day)
+  const core = resolveDay(store.place, day, false)
+  const extras = resolveDay(store.place, day, true)
   const last = sessions.find((s) => s.day === day)
 
   const activeHere = active?.day === day
   const activeElsewhere = active && active.day !== day
-  const otherLabel = DAYS.find((d) => d.id === active?.day)?.label
+  const otherLabel = active ? dayLabel(store.place, active.day) : null
   // A day whose heading exists in the notes but has nothing under it yet.
   const empty = core.length === 0 && extras.length === 0
   const bottomPad = empty ? undefined : 'calc(120px + var(--safe-b))'
@@ -50,7 +50,7 @@ export function DayPreview({
           <Icon name="arrowLeft" />
         </button>
         <div className="top__titles">
-          <h1>{meta?.label}</h1>
+          <h1>{label}</h1>
           <span className="eyebrow">
             {empty ? 'Not set up yet' : plural(core.length, 'exercise')}
             {!empty && extras.length ? ` · ${extras.length} extra` : ''}
@@ -71,16 +71,16 @@ export function DayPreview({
           <div className="banner">
             <Icon name="timer" size={16} />
             <span>
-              A {otherLabel} workout is still open. Starting {meta?.label} will discard it.
+              A {otherLabel} workout is still open. Starting {label} will discard it.
             </span>
           </div>
         ) : null}
 
         {empty ? (
           <p className="empty">
-            Nothing here yet. Add your {meta?.label.toLowerCase()} exercises under the{' '}
-            <strong>{meta?.label}</strong> heading in <code>src/data/notes.ts</code>, redeploy, and
-            they'll show up — same format as the other days.
+            Nothing here yet. Add your {label.toLowerCase()} exercises for {store.place.name}{' '}
+            in <strong>Settings → Edit exercises</strong>, under a <strong>{label}</strong>{' '}
+            heading.
           </p>
         ) : null}
 
@@ -89,9 +89,9 @@ export function DayPreview({
           <div className="list-card">
             {core.map((def, i) => {
               const members = def.choiceId
-                ? store.state.catalog.filter((d) => d.choiceId === def.choiceId)
+                ? store.place.catalog.filter((d) => d.choiceId === def.choiceId)
                 : []
-              const prev = store.state.seeds[def.id] ?? []
+              const prev = store.place.seeds[def.id] ?? []
               return (
                 <div className="preview-item" key={def.id}>
                   <span className="preview-item__num">{i + 1}</span>
@@ -130,7 +130,7 @@ export function DayPreview({
             <p className="section-title">Extra work · optional</p>
             <div className="list-card">
               {extras.map((def) => {
-                const prev = store.state.seeds[def.id] ?? []
+                const prev = store.place.seeds[def.id] ?? []
                 return (
                   <div className="preview-item" key={def.id}>
                     <span className="preview-item__num">
@@ -165,7 +165,13 @@ export function DayPreview({
                 className="btn primary lg block"
                 onClick={() => (activeElsewhere ? setConfirmSwitch(true) : start())}
               >
-                <Icon name="play" size={18} filled /> Start workout
+                <Icon name="play" size={18} filled />
+                <span className="start-label">
+                  Start workout
+                  {/* The last look before it counts, so it's where a place you
+                      forgot to switch has to show. */}
+                  {store.state.places.length > 1 ? <small>at {store.place.name}</small> : null}
+                </span>
               </button>
             )}
           </div>
@@ -180,7 +186,7 @@ export function DayPreview({
               active?.entries.reduce((n, e) => n + e.sets.filter((x) => x.done).length, 0) ?? 0,
               'set',
             )}{' '}
-            logged. Starting {meta?.label} throws that away.
+            logged. Starting {label} throws that away.
           </p>
           <div className="row">
             <button className="btn ghost" onClick={() => setConfirmSwitch(false)}>
@@ -194,7 +200,7 @@ export function DayPreview({
                 start()
               }}
             >
-              Discard and start {meta?.label}
+              Discard and start {label}
             </button>
           </div>
         </Sheet>

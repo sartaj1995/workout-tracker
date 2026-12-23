@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { plural, relativeDay, startOfDay } from '../lib/calc'
+import { dayLabel, daysAt, placeIdOf, placeOf } from '../lib/places'
 import { resolveDay } from '../lib/plan'
 import { useStore } from '../lib/store'
-import type { DayId } from '../lib/types'
-import { DAYS } from '../data/parse'
+import type { DayId, Session } from '../lib/types'
+import type { DAYS } from '../data/parse'
 import { DAY_COLOR, DAY_SHORT } from '../lib/theme'
 import { BackupNudge } from './BackupNudge'
 import { Disclosure } from './Disclosure'
@@ -23,14 +24,22 @@ export function Home({
   const { sessions, activities, active } = store.state
   const [logging, setLogging] = useState(false)
 
+  // Wherever it was. The rotation follows you between places: a Push day in
+  // one city still makes Pull the one that's due in the next.
   const lastOf = (day: DayId) => sessions.find((s) => s.day === day)
+  const awayAt = (session: Session) =>
+    placeIdOf(session) === store.place.id
+      ? null
+      : placeOf(store.state, session)?.name
 
   // The rotation leads with whichever day you've left longest. Substitute days
   // sit outside it entirely: they never claim the slot, and leaving one alone
   // never makes it overdue. A day with no exercises has nothing to train.
-  const rotation = DAYS.filter((d) => d.rotation)
-  const substitutes = DAYS.filter((d) => !d.rotation)
-  const ready = rotation.filter((d) => resolveDay(store.state, d.id, false).length > 0)
+  // One with no heading in this place's notes isn't a day here at all.
+  const days = daysAt(store.place).filter((d) => d.id in store.place.dayPlan)
+  const rotation = days.filter((d) => d.rotation)
+  const substitutes = days.filter((d) => !d.rotation)
+  const ready = rotation.filter((d) => resolveDay(store.place, d.id, false).length > 0)
   const due = [...ready].sort((a, b) => (lastOf(a.id)?.startedAt ?? 0) - (lastOf(b.id)?.startedAt ?? 0))[0]
   const showNext = sessions.length > 0 && !active
 
@@ -45,13 +54,19 @@ export function Home({
     const at = startOfDay(Date.now() - (6 - i) * 86400000)
     const session = sessions.find((s) => startOfDay(s.startedAt) === at)
     const activity = activities.find((a) => startOfDay(a.at) === at)
-    return { at, day: session?.day ?? null, activity: session ? null : (activity ?? null) }
+    return {
+      at,
+      day: session?.day ?? null,
+      label: session ? dayLabel(placeOf(store.state, session), session.day) : null,
+      activity: session ? null : (activity ?? null),
+    }
   })
 
   const dayCard = (d: (typeof DAYS)[number]) => {
     const last = lastOf(d.id)
-    const count = resolveDay(store.state, d.id, false).length
-    const extras = resolveDay(store.state, d.id, true).length
+    const away = last ? awayAt(last) : null
+    const count = resolveDay(store.place, d.id, false).length
+    const extras = resolveDay(store.place, d.id, true).length
     const isNext = showNext && due?.id === d.id
     const empty = count === 0 && extras === 0
     return (
@@ -68,16 +83,16 @@ export function Home({
               <Icon name="flame" size={12} /> Up next
             </span>
           ) : null}
-          <span className="day-card__name">{d.label}</span>
+          <span className="day-card__name">{dayLabel(store.place, d.id)}</span>
           <span className="day-card__meta">
             {empty ? 'Not set up yet' : plural(count, 'exercise')}
             {!empty && extras ? ` · ${extras} extra` : ''}
           </span>
           <span className="day-card__last">
             {empty
-              ? 'Add exercises to your notes'
+              ? `Nothing for ${store.place.name} yet`
               : last
-                ? `Last trained ${relativeDay(last.startedAt)}`
+                ? `Last trained ${relativeDay(last.startedAt)}${away ? ` · ${away}` : ''}`
                 : 'Not trained yet'}
           </span>
         </span>
@@ -97,7 +112,7 @@ export function Home({
           <span className="resume__dot" />
           <span className="resume__body">
             <span className="resume__title">
-              {DAYS.find((d) => d.id === active.day)?.label} workout in progress
+              {dayLabel(store.place, active.day)} workout in progress
             </span>
             <span className="resume__meta">
               {plural(
@@ -129,7 +144,7 @@ export function Home({
       <div className="week-strip">
         {week.map((d) => {
           const isToday = d.at === startOfDay(Date.now())
-          const label = DAYS.find((x) => x.id === d.day)?.label
+          const { label } = d
           return (
             <div
               key={d.at}

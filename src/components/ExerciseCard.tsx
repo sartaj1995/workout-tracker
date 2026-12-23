@@ -55,10 +55,13 @@ export function ExerciseCard({ day, def, sets, prev, members, onLogged }: Props)
   const complete = doneCount > 0 && doneCount === sets.length
   const best = store.bestEver(def.id)
   const hitPR = best > 0 && sets.some((s) => s.done && score(s, def) > best)
-  const tip = suggestion(prev[0], def, store.state.prefs)
+  const tip = suggestion(prev[0], def, store.place.gear, store.state.prefs.repCeiling)
   // Worth knowing while you can still do something about it — before you load
   // the same weight you've loaded the last five times without thinking.
-  const history = store.historyFor(def.id)
+  //
+  // Judged on this place alone. Against a bigger gym's numbers, a rack that
+  // stops at 20 would call every session here a failure to progress.
+  const history = store.historyFor(def.id, store.place.id)
   const stalled = isStalled(history)
 
   /**
@@ -312,7 +315,12 @@ export function ExerciseCard({ day, def, sets, prev, members, onLogged }: Props)
 
             {set.drops.map((drop, di) => (
               <div className="drop-row" key={di}>
-                <span className="tag">DROP</span>
+                {/* The "+5" in "10x15+5" is more reps, not less weight. */}
+                <span className="tag">
+                  {prev[i]?.drops[di] && prev[i].drops[di].weight === prev[i].weight
+                    ? 'THEN'
+                    : 'DROP'}
+                </span>
                 <NumberField
                   value={drop.weight}
                   onChange={(v) => store.patchDrop(def.id, i, di, { weight: v })}
@@ -352,16 +360,8 @@ export function ExerciseCard({ day, def, sets, prev, members, onLogged }: Props)
           </button>
         ) : null}
         {tip ? (
-          <button
-            className="chip suggest"
-            onClick={() => {
-              if (!prev[0]) return
-              if (def.metric === 'time') store.patchSet(def.id, 0, { seconds: parseFloat(tip) })
-              else if (def.metric === 'reps') store.patchSet(def.id, 0, { reps: parseFloat(tip) })
-              else store.patchSet(def.id, 0, { weight: parseFloat(tip) })
-            }}
-          >
-            <Icon name="arrowUp" size={14} /> try {tip}
+          <button className="chip suggest" onClick={() => store.patchSet(def.id, 0, tip.patch)}>
+            <Icon name="arrowUp" size={14} /> try {tip.text}
           </button>
         ) : null}
         {hitPR ? (
@@ -372,7 +372,7 @@ export function ExerciseCard({ day, def, sets, prev, members, onLogged }: Props)
         {stalled && !hitPR ? (
           <span className="chip stalled">
             <Icon name="alert" size={14} /> {plural(sessionsSinceBest(history), 'session')} since your
-            best
+            best{store.state.places.length > 1 ? ' here' : ''}
           </span>
         ) : null}
         {!def.note ? (

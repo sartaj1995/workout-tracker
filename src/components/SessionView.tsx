@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import { formatClock, formatSets, isoDay, plural } from '../lib/calc'
 import { primeToken } from '../lib/drive'
+import { dayLabel } from '../lib/places'
 import { resolveDay } from '../lib/plan'
 import { useStore } from '../lib/store'
 import { DAY_COLOR } from '../lib/theme'
 import type { ExerciseDef } from '../lib/types'
 import type { RestTimer } from '../lib/useRestTimer'
-import { DAYS } from '../data/parse'
 import { ExerciseCard } from './ExerciseCard'
 import { Icon } from './Icon'
 import { Sheet } from './ui'
@@ -27,10 +27,9 @@ export function SessionView({ rest, onExit }: { rest: RestTimer; onExit: () => v
 
   if (!session) return null
 
-  const day = DAYS.find((d) => d.id === session.day)
   const inSession = new Set(session.entries.map((e) => e.exerciseId))
-  const skipped = resolveDay(store.state, session.day, false).filter((d) => !inSession.has(d.id))
-  const extras = resolveDay(store.state, session.day, true).filter((d) => !inSession.has(d.id))
+  const skipped = resolveDay(store.place, session.day, false).filter((d) => !inSession.has(d.id))
+  const extras = resolveDay(store.place, session.day, true).filter((d) => !inSession.has(d.id))
   const available = skipped.length + extras.length
   const elapsed = Math.floor((now - session.startedAt) / 1000)
   const loggedSets = session.entries.reduce((n, e) => n + e.sets.filter((s) => s.done).length, 0)
@@ -47,7 +46,7 @@ export function SessionView({ rest, onExit }: { rest: RestTimer; onExit: () => v
           <Icon name="arrowLeft" />
         </button>
         <div className="top__titles">
-          <h1>{day?.label}</h1>
+          <h1>{dayLabel(store.place, session.day)}</h1>
           <span className="eyebrow">
             {formatClock(elapsed)} elapsed · {plural(loggedSets, 'set')} logged
           </span>
@@ -59,7 +58,7 @@ export function SessionView({ rest, onExit }: { rest: RestTimer; onExit: () => v
           const def = store.defs[entry.exerciseId]
           if (!def) return null
           const members = def.choiceId
-            ? store.state.catalog.filter((d) => d.choiceId === def.choiceId)
+            ? store.place.catalog.filter((d) => d.choiceId === def.choiceId)
             : [def]
           return (
             <ExerciseCard
@@ -67,7 +66,7 @@ export function SessionView({ rest, onExit }: { rest: RestTimer; onExit: () => v
               day={session.day}
               def={def}
               sets={entry.sets}
-              prev={store.state.seeds[entry.exerciseId] ?? []}
+              prev={store.place.seeds[entry.exerciseId] ?? []}
               members={members}
               onLogged={() => rest.start()}
             />
@@ -187,7 +186,7 @@ export function SessionView({ rest, onExit }: { rest: RestTimer; onExit: () => v
 
 function AddRow({ def, onPick }: { def: ExerciseDef; onPick: (id: string) => void }) {
   const store = useStore()
-  const prev = store.state.seeds[def.id] ?? []
+  const prev = store.place.seeds[def.id] ?? []
   return (
     <button className="card" style={{ width: '100%', textAlign: 'left' }} onClick={() => onPick(def.id)}>
       <div style={{ fontWeight: 600 }}>{def.name}</div>

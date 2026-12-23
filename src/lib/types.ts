@@ -33,6 +33,8 @@ export interface ExerciseDef {
   choiceId?: string
   metric: Metric
   unit: Unit
+  /** Marked "db" in the notes. Read it through `usesDumbbells`. */
+  dumbbell?: boolean
   /** Setup reminders: seat height, pin position, progression targets. */
   note?: string
   targetSets: number
@@ -57,6 +59,11 @@ export interface LoggedExercise {
 export interface Session {
   id: string
   day: DayId
+  /**
+   * Where it happened. Missing on everything logged before places existed,
+   * which all happened at the first one — read it through `placeIdOf`.
+   */
+  placeId?: string
   startedAt: number
   finishedAt?: number
   entries: LoggedExercise[]
@@ -81,17 +88,13 @@ export interface Activity {
   minutes?: number
 }
 
+/** Preferences that are about you, so they travel with you. */
 export interface Prefs {
   restSeconds: number
-  barWeight: number
-  /** Plate pairs available in the gym, heaviest first (kg, per side). */
-  plates: number[]
   soundOn: boolean
   vibrateOn: boolean
   /** Hold the screen awake while a workout is running. */
   keepScreenOn: boolean
-  /** Smallest weight jump you can actually make, in kg. */
-  weightStep: number
   /** Hit this many reps on a set and the app suggests adding weight. */
   repCeiling: number
   /**
@@ -112,34 +115,82 @@ export interface DayPlanEntry {
   optional: boolean
 }
 
-export interface AppState {
-  version: number
+/** What's on the racks. Facts about a room, so each place has its own. */
+export interface Gear {
+  barWeight: number
+  /** Plate pairs available, heaviest first (kg, per side). */
+  plates: number[]
+  /** Smallest weight jump you can actually make, in kg. */
+  weightStep: number
+  /** Heaviest dumbbell on the rack, in kg. Missing means it's never been a limit. */
+  maxDumbbell?: number
+  /** Gap between one dumbbell and the next, where it isn't `weightStep`. */
+  dumbbellStep?: number
+}
+
+/**
+ * Somewhere you train: its exercises, its equipment, and what you last lifted
+ * there.
+ *
+ * A place scopes the plan; you own the history. Sessions, the streak and the
+ * rotation live outside it, because training in another city is still
+ * training. What's in here is only what stops being true when you walk into a
+ * different building.
+ */
+export interface Place {
+  /** Prefixes the ids of exercises that exist only here, so it never changes. */
+  id: string
+  name: string
+  /** Hidden from the switcher. Everything logged there stays. */
+  archived?: boolean
+  gear: Gear
   /** Fingerprint of the notes the catalog was built from. */
   notesHash: string
   /**
    * Notes edited inside the app. Once this exists it is the source of truth —
    * the copy shipped in the build stays as the starting point, and Settings
-   * can put you back on it.
+   * can put you back on it. Only the first place has a copy in the build, so
+   * every other one always has this.
    */
   notes?: string
   /**
    * Slug of a name -> the id the exercise keeps, recorded when you rename one.
    * Ids are slugs, so without this a rename reads as a delete plus an add and
    * takes the history with it.
+   *
+   * Sharing an exercise with another place is the same entry pointing at an id
+   * that place minted.
    */
   renames?: Record<string, string>
   /**
    * The running order of each day, built from the notes. Held separately from
    * the catalog because one exercise can appear on more than one day.
+   *
+   * A day with no heading in the notes has no key, which is how a gym with two
+   * workouts avoids showing a third that will never be filled in.
    */
   dayPlan: Record<string, DayPlanEntry[]>
+  /** What this place calls its days, where that isn't Push, Pull and so on. */
+  dayNames?: Partial<Record<DayId, string>>
   catalog: ExerciseDef[]
-  /** Last performed sets per exercise, used to prefill the next session. */
+  /**
+   * Last performed sets per exercise *here*, used to prefill the next session.
+   * Per place even for a shared exercise: it answers "what do I load next",
+   * and the answer can't be a dumbbell this rack doesn't have.
+   */
   seeds: Record<string, WorkSet[]>
+  /** Remembers which side of an OR pair was picked last. */
+  choicePicks: Record<string, string>
+}
+
+export interface AppState {
+  version: number
+  /** Never empty. The first is the one that existed before there were several. */
+  places: Place[]
+  /** Where you are now. A running workout always belongs to this place. */
+  placeId: string
   sessions: Session[]
   activities: Activity[]
   active: Session | null
-  /** Remembers which side of an OR pair was picked last. */
-  choicePicks: Record<string, string>
   prefs: Prefs
 }

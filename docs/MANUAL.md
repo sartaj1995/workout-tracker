@@ -6,6 +6,7 @@ app behaves the way it does.
 
 - [Writing your notes](#writing-your-notes)
 - [Editing exercises in the app](#editing-exercises-in-the-app)
+- [Training in more than one place](#training-in-more-than-one-place)
 - [Fixing a saved workout](#fixing-a-saved-workout)
 - [Other activities](#other-activities)
 - [How progress is scored](#how-progress-is-scored)
@@ -34,14 +35,17 @@ Dumbbell press - 30x10 25x11 25x10 25x9
 | Syntax | Meaning |
 | --- | --- |
 | `Push` / `Pull` / `Legs` / `Upper` | Day heading |
+| `Pull: Workout 1` | The same day, under your own name for it |
 | `Name - 80x9 75x8` | Exercise, then `weight x reps` per set |
 | `70x8+55x3` | `+` chains drop sets onto the same set |
+| `10x15+5` | Five more reps at the same weight, done differently |
 | `OR` between two lines | Makes them alternatives you pick between |
 | A blank line inside a day | Everything below it is optional / extra |
 | `... (note)` after the sets | Becomes the exercise note |
 | A bare name, no ` - ` | Reuses an exercise from an earlier day |
 | `110s` / `20x45s` | A timed hold, or a carry — weight × seconds |
 | `plate` before the sets | The numbers are pin positions, not kilos |
+| `db` before the sets | Dumbbells. Not needed if the name says so |
 
 Machines numbered by plate rather than kilos, and lifts measured in reps or
 seconds instead of weight, are listed in `OVERRIDES` at the bottom of the same
@@ -115,6 +119,85 @@ screen says, plus warnings for lines that parsed to nothing — a name above the
 first day heading, a bare name that matches no earlier exercise, or the long
 dash a phone keyboard makes instead of ` - `. That's the part a deploy used to
 do for you.
+
+---
+
+## Training in more than one place
+
+The button at the top of the Train screen says where you are. Tap it to switch,
+or to add somewhere new. The app remembers the last one, so there's nothing to
+answer on the days you haven't moved. Once you have more than one place, the
+Start button names it too, which is your last chance to notice you forgot.
+
+| Belongs to the place | Goes with you |
+| --- | --- |
+| Exercises, and which side of each `OR` you use | Every saved workout |
+| Last time's numbers | Streak, week strip, eight-week grid |
+| Bar, plates, weight jump and heaviest dumbbell | What's up next |
+| Exercise notes, like seat height | Rest timer, sound, rep ceiling |
+
+So a Push day in one city still makes Pull the one that's due in the next, and
+the grey numbers are always ones you lifted on the equipment in front of you.
+
+### Adding one
+
+Give it a name, then either copy the exercises from a place you already have or
+start empty. Either way you land in the same notes box as **Edit exercises**. If
+you copied, change the numbers too: they're what you'll see the first time.
+
+A place only has the days its notes have headings for, in the order they're
+listed. If you don't split by Push, Pull and Legs there, put the closest one in
+front of your own name, like `Pull: Workout 1`. The app shows *Workout 1*
+everywhere, and still knows what it counts as when working out what's up next.
+
+### Same lift, or a different one?
+
+Before a new place is saved, the app asks about any exercise you may already
+track somewhere else.
+
+- **Same as** gives both places one history and one best. Right when the weight
+  means the same thing in each: dumbbells, your own bodyweight.
+- **New here** starts its own. Right for machines and cables, where 50 on one
+  stack isn't 50 on another.
+
+**Same as** is only ever picked for you when the names match and both sides are
+known to be dumbbells or bodyweight. A name alone isn't enough: a rear delt fly
+can be dumbbells in one gym and a machine in the next. Names are compared
+ignoring plurals and word order.
+
+Even a shared exercise keeps its last-time numbers and its *not moving* warning
+per place. A rack that stops at 20 kg would otherwise suggest 30, then tell you
+you've stalled. Only exercises measured the same way are offered, so kilos never
+end up on a chart with plate numbers.
+
+To change your mind later, rename the exercise in **Edit exercises** and answer
+the question again. Workouts already logged stay with the history they went to.
+
+### When the dumbbells run out
+
+**Settings → Heaviest dumbbell** is per place. Once you're lifting it, the app
+suggests one more rep instead of a weight that isn't there. **Dumbbell jump** is
+the gap between one pair and the next, for a rack that goes up in different
+steps from the machines. Both only apply to exercises marked `db`, or with
+*dumbbell* in the name.
+
+### Progress in several places
+
+Progress shows one place at a time, starting with where you are. **Everywhere**
+puts a shared exercise on a single chart. *Not moving* is left out of that view,
+and Workload doesn't offer it, because with gyms mixed both would mostly be
+telling you which gym you were in.
+
+### Forgot to switch?
+
+In **History**, open the workout and tap *change place*. Exercises the other
+place also has, by name, move onto its history. Any it doesn't have stay where
+they were, and it tells you which before you save.
+
+### Leaving one behind
+
+Tap the pencil beside a place to rename or archive it. Archiving only takes it
+off the list. A place you never logged anything at can be removed outright.
 
 ---
 
@@ -427,9 +510,9 @@ different names. `Rear delt fly` and `Rear delt fly (push)` are two exercises
 with their own history, charts and stall detection, which is the same trick
 `Tricep pushdown (single)` and `(bar)` already use.
 
-Naming them apart is fine for a handful of exercises on one plan. It stops
-scaling once you train at two gyms whose machines share names —
-[MULTI-GYM.md](MULTI-GYM.md) is a design note on what that would take.
+Two gyms whose machines share names don't need that trick — see
+[Training in more than one place](#training-in-more-than-one-place), and
+[MULTI-GYM.md](MULTI-GYM.md) for how it's put together.
 
 **Switching an `OR` never costs you work.** Tapping the other side of a pair
 swaps it in while the card is still empty — that's the everyday case, deciding
@@ -471,8 +554,8 @@ slept through is corrected for. If rest is already over by then it sounds
 straight away, which is worse than on time and much better than never.
 
 **Empty days.** A heading with nothing under it is a day you haven't filled in
-yet. It shows on the home screen as *Not set up yet* and can't be started —
-`Upper` ships that way, ready for exercises.
+yet. It shows on the home screen as *Not set up yet* and can't be started. A day
+with no heading at all isn't shown.
 
 ---
 
@@ -485,7 +568,8 @@ src/
   lib/types.ts       data model
   lib/calc.ts        1RM, volume, plate maths, progression hints
   lib/state.tsx      app state + localStorage persistence
-  lib/storage.ts     load/save/export/import
+  lib/storage.ts     load/save/export/import, and upgrading older saves
+  lib/places.ts      which exercises and sessions belong to which gym
   lib/useRestTimer.ts
   lib/useWakeLock.ts
   lib/drive.ts       Google Drive auth + REST calls

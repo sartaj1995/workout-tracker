@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { cloneSet, emptySet, isLogged, isTouched, isoDay, score, timeOnDay, topScore } from './calc'
+import { currentPlace, defsAcross, patchPlace, placeIdOf } from './places'
 import { pickKey, resolveDay } from './plan'
 import { StoreCtx, type Store } from './store'
-import { freshState, loadState, mergeFromNotes, saveState } from './storage'
-import type { AppState, ExerciseDef, Session, WorkSet } from './types'
+import { loadState, rebuildPlace, saveState, startingSeeds } from './storage'
+import type { AppState, ExerciseDef, Place, Session, WorkSet } from './types'
 
 const uid = () => Math.random().toString(36).slice(2, 10)
 
@@ -12,8 +13,8 @@ const uid = () => Math.random().toString(36).slice(2, 10)
  * same drop-set structure. Last time's numbers show as ghost placeholders, so
  * checking a set off without typing logs exactly what you did before.
  */
-function startingSets(state: AppState, def: ExerciseDef): WorkSet[] {
-  const seed = state.seeds[def.id]
+function startingSets(place: Place, def: ExerciseDef): WorkSet[] {
+  const seed = place.seeds[def.id]
   const count = seed?.length || def.targetSets
   return Array.from({ length: count }, (_, i) => ({
     ...emptySet(),
@@ -21,16 +22,6 @@ function startingSets(state: AppState, def: ExerciseDef): WorkSet[] {
   }))
 }
 
-/**
- * Point each named exercise's prefill at the newest session that still holds
- * it.
- *
- * A seed is only ever "whatever the latest session said", so correcting a
- * saved number has to move it — otherwise next week's ghosts still show the
- * mistake, and accepting them writes it straight back in. Limited to the
- * exercises an edit could have touched; one with no sessions left keeps the
- * seed it has, which is its starting number from the notes.
- */
 /**
  * Newest first.
  *
@@ -41,28 +32,56 @@ function startingSets(state: AppState, def: ExerciseDef): WorkSet[] {
 const byNewest = (list: Session[]): Session[] =>
   [...list].sort((a, b) => (b.finishedAt ?? b.startedAt) - (a.finishedAt ?? a.startedAt))
 
-function reseed(state: AppState, ids: string[]): Record<string, WorkSet[]> {
-  const when = (s: Session) => s.finishedAt ?? s.startedAt
-  const newestFirst = [...state.sessions].sort((a, b) => when(b) - when(a))
-  const seeds = { ...state.seeds }
-  let fromNotes: Record<string, WorkSet[]> | null = null
+/**
+ * Point each named exercise's prefill at the newest session that still holds
+ * it, at one place.
+ *
+ * A seed is only ever "whatever the latest session here said", so correcting a
+ * saved number has to move it — otherwise next week's ghosts still show the
+ * mistake, and accepting them writes it straight back in. Limited to the
+ * exercises an edit could have touched.
+ *
+ * Other places never answer for this one. A dumbbell you press at one gym may
+ * not exist on the next one's rack.
+ */
+function reseed(state: AppState, ids: string[], placeId: string): AppState {
+  const newestFirst = byNewest(state.sessions.filter((s) => placeIdOf(s) === placeId))
 
-  for (const id of new Set(ids)) {
-    const entry = newestFirst
-      .find((s) => s.entries.some((e) => e.exerciseId === id))
-      ?.entries.find((e) => e.exerciseId === id)
-    if (entry) {
-      seeds[id] = entry.sets.map(cloneSet)
-      continue
+  return patchPlace(state, placeId, (place) => {
+    const seeds = { ...place.seeds }
+    let fromNotes: Record<string, WorkSet[]> | null = null
+
+    for (const id of new Set(ids)) {
+      const entry = newestFirst
+        .find((s) => s.entries.some((e) => e.exerciseId === id))
+        ?.entries.find((e) => e.exerciseId === id)
+      if (entry) {
+        seeds[id] = entry.sets.map(cloneSet)
+        continue
+      }
+      // Nothing left in history for it. Fall back to the starting numbers in
+      // the notes, so deleting a workout logged by mistake genuinely undoes it
+      // rather than leaving its numbers behind as next session's ghosts.
+      fromNotes ??= startingSeeds(place)
+      if (fromNotes[id]) seeds[id] = fromNotes[id]
+      else delete seeds[id]
     }
-    // Nothing left in history for it. Fall back to the starting numbers in the
-    // notes, so deleting a workout logged by mistake genuinely undoes it
-    // rather than leaving its numbers behind as next session's ghosts.
-    fromNotes ??= freshState().seeds
-    if (fromNotes[id]) seeds[id] = fromNotes[id]
-    else delete seeds[id]
-  }
-  return seeds
+    return { ...place, seeds }
+  })
+}
+
+const idsIn = (session: Session) => session.entries.map((e) => e.exerciseId)
+
+/**
+ * Put a place's edited notes into force.
+ *
+ * Everything on it is re-seeded, so a starting number you correct before ever
+ * training there shows up. It would otherwise lose to the one it replaced.
+ */
+function adoptNotes(state: AppState, id: string, patch: Partial<Place>): AppState {
+  const next = patchPlace(state, id, (p) => rebuildPlace({ ...p, ...patch }, state.places))
+  const place = next.places.find((p) => p.id === id)
+  return place ? reseed(next, place.catalog.map((d) => d.id), id) : next
 }
 
 export function StoreProvider({ children }: { children: ReactNode }) {
@@ -94,20 +113,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       })
 
-    const defs = Object.fromEntries(state.catalog.map((d) => [d.id, d])) as Record<string, ExerciseDef>
+    const place = currentPlace(state)
+    const defs = defsAcross(state.places, place)
 
     return {
       state,
+      place,
       defs,
       update,
 
       startSession: (day) =>
         update((s) => {
-          const entries = resolveDay(s, day, false).map((def) => ({
+          const here = currentPlace(s)
+          const entries = resolveDay(here, day, false).map((def) => ({
             exerciseId: def.id,
-            sets: startingSets(s, def),
+            sets: startingSets(here, def),
           }))
-          const session: Session = { id: uid(), day, startedAt: Date.now(), entries }
+          const session: Session = {
+            id: uid(),
+            day,
+            placeId: here.id,
+            startedAt: Date.now(),
+            entries,
+          }
           return { ...s, active: session }
         }),
 
@@ -141,12 +169,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           // for last Tuesday must not become the prefill when this Friday's is
           // already on record.
           const sessions = byNewest([done, ...s.sessions])
-          return {
-            ...s,
-            active: null,
-            sessions,
-            seeds: reseed({ ...s, sessions }, entries.map((e) => e.exerciseId)),
-          }
+          return reseed({ ...s, active: null, sessions }, idsIn(done), placeIdOf(done))
         }),
 
       /**
@@ -165,16 +188,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const entries = edited.entries
             .map((e) => ({ ...e, sets: e.sets.filter((set) => isLogged(set, defs[e.exerciseId])) }))
             .filter((e) => e.sets.length > 0)
-          const touched = [
-            ...before.entries.map((e) => e.exerciseId),
-            ...entries.map((e) => e.exerciseId),
-          ]
+          const touched = [...idsIn(before), ...entries.map((e) => e.exerciseId)]
           const sessions = byNewest(
             entries.length === 0
               ? s.sessions.filter((x) => x.id !== edited.id)
               : s.sessions.map((x) => (x.id === edited.id ? { ...edited, entries } : x)),
           )
-          return { ...s, sessions, seeds: reseed({ ...s, sessions }, touched) }
+          // Moving a workout between places changes "last time" at both ends.
+          return [...new Set([placeIdOf(before), placeIdOf(edited)])].reduce(
+            (acc, id) => reseed(acc, touched, id),
+            { ...s, sessions },
+          )
         }),
 
       /**
@@ -190,11 +214,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         update((s) => {
           if (s.sessions.some((x) => x.id === session.id)) return s
           const sessions = byNewest([session, ...s.sessions])
-          return {
-            ...s,
-            sessions,
-            seeds: reseed({ ...s, sessions }, session.entries.map((e) => e.exerciseId)),
-          }
+          return reseed({ ...s, sessions }, idsIn(session), placeIdOf(session))
         }),
 
       deleteSession: (id) =>
@@ -202,11 +222,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const gone = s.sessions.find((x) => x.id === id)
           if (!gone) return s
           const sessions = s.sessions.filter((x) => x.id !== id)
-          return {
-            ...s,
-            sessions,
-            seeds: reseed({ ...s, sessions }, gone.entries.map((e) => e.exerciseId)),
-          }
+          return reseed({ ...s, sessions }, idsIn(gone), placeIdOf(gone))
         }),
 
       patchSet: (exerciseId, index, patch) =>
@@ -249,21 +265,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
        */
       pickChoice: (day, choiceId, newId) =>
         update((s) => {
-          const picks = { ...s.choicePicks, [pickKey(day, choiceId)]: newId }
-          const next = { ...s, choicePicks: picks }
+          const next = patchPlace(s, currentPlace(s).id, (p) => ({
+            ...p,
+            choicePicks: { ...p.choicePicks, [pickKey(day, choiceId)]: newId },
+          }))
+          const here = currentPlace(next)
           // Only touch the running session if the pick was made on its own day.
           if (!s.active || s.active.day !== day) return next
-          const def = s.catalog.find((d) => d.id === newId)
+          const def = here.catalog.find((d) => d.id === newId)
           if (!def) return next
 
           const entries = s.active.entries
           if (entries.some((e) => e.exerciseId === newId)) return next
 
-          const members = new Set(s.catalog.filter((d) => d.choiceId === choiceId).map((d) => d.id))
+          const members = new Set(
+            here.catalog.filter((d) => d.choiceId === choiceId).map((d) => d.id),
+          )
           const at = entries.findIndex((e) => members.has(e.exerciseId))
           if (at === -1) return next
 
-          const entry = { exerciseId: newId, sets: startingSets(next, def) }
+          const entry = { exerciseId: newId, sets: startingSets(here, def) }
           const replace = !isTouched(entries[at].sets)
           const nextEntries = [...entries]
           nextEntries.splice(at + (replace ? 0 : 1), replace ? 1 : 0, entry)
@@ -273,12 +294,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       addExercise: (exerciseId) =>
         update((s) => {
           if (!s.active || s.active.entries.some((e) => e.exerciseId === exerciseId)) return s
-          const def = s.catalog.find((d) => d.id === exerciseId)
+          const here = currentPlace(s)
+          const def = here.catalog.find((d) => d.id === exerciseId)
           if (!def) return s
-          const entry = { exerciseId, sets: startingSets(s, def) }
+          const entry = { exerciseId, sets: startingSets(here, def) }
 
           // Put a skipped exercise back where the plan had it; extras go last.
-          const plan = resolveDay(s, s.active.day, false).map((d) => d.id)
+          const plan = resolveDay(here, s.active.day, false).map((d) => d.id)
           const rank = plan.indexOf(exerciseId)
           const entries = [...s.active.entries]
           if (rank !== -1) {
@@ -332,21 +354,70 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       removeActivity: (id) =>
         update((s) => ({ ...s, activities: s.activities.filter((a) => a.id !== id) })),
 
+      // Only here, even for a shared exercise: it's the seat height and the
+      // pin position, and those are the room's.
       setNote: (exerciseId, note) =>
-        update((s) => ({
-          ...s,
-          catalog: s.catalog.map((d) => (d.id === exerciseId ? { ...d, note: note.trim() || undefined } : d)),
-        })),
+        update((s) =>
+          patchPlace(s, currentPlace(s).id, (p) => ({
+            ...p,
+            catalog: p.catalog.map((d) =>
+              d.id === exerciseId ? { ...d, note: note.trim() || undefined } : d,
+            ),
+          })),
+        ),
 
+      // Everywhere at once. The same exercise can't count double in one city
+      // and single in another, or its workload would change with the flight.
       setPerSide: (exerciseId, on) =>
         update((s) => ({
           ...s,
-          catalog: s.catalog.map((d) => (d.id === exerciseId ? { ...d, perSide: on } : d)),
+          places: s.places.map((p) => ({
+            ...p,
+            catalog: p.catalog.map((d) => (d.id === exerciseId ? { ...d, perSide: on } : d)),
+          })),
         })),
 
       setPrefs: (patch) => update((s) => ({ ...s, prefs: { ...s.prefs, ...patch } })),
 
-      reloadNotes: () => update((s) => mergeFromNotes(s)),
+      setGear: (patch) =>
+        update((s) =>
+          patchPlace(s, currentPlace(s).id, (p) => ({ ...p, gear: { ...p.gear, ...patch } })),
+        ),
+
+      /**
+       * Go and train somewhere else.
+       *
+       * A running workout belongs to the place it was started at, so it can't
+       * come along. The switcher asks before calling this with one open.
+       */
+      switchPlace: (id) =>
+        update((s) =>
+          s.placeId === id || !s.places.some((p) => p.id === id)
+            ? s
+            : { ...s, placeId: id, active: null },
+        ),
+
+      /** Adding a place takes you there, unless a workout is open where you are. */
+      addPlace: (place, text, renames) =>
+        update((s) => {
+          const added = adoptNotes({ ...s, places: [...s.places, place] }, place.id, {
+            notes: text,
+            renames,
+          })
+          return s.active ? added : { ...added, placeId: place.id }
+        }),
+
+      renamePlace: (id, name) => update((s) => patchPlace(s, id, (p) => ({ ...p, name }))),
+
+      setPlaceArchived: (id, archived) =>
+        update((s) => (s.placeId === id ? s : patchPlace(s, id, (p) => ({ ...p, archived })))),
+
+      removePlace: (id) =>
+        update((s) =>
+          s.placeId === id ? s : { ...s, places: s.places.filter((p) => p.id !== id) },
+        ),
+
+      reloadNotes: () => update((s) => adoptNotes(s, currentPlace(s).id, {})),
 
       /**
        * Take on an edited copy of the notes.
@@ -357,12 +428,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
        * behind on an id you can no longer see is not.
        */
       saveNotes: (text, renames) =>
-        update((s) =>
-          mergeFromNotes({ ...s, notes: text, renames: { ...(s.renames ?? {}), ...renames } }),
-        ),
+        update((s) => {
+          const here = currentPlace(s)
+          return adoptNotes(s, here.id, {
+            notes: text,
+            renames: { ...(here.renames ?? {}), ...renames },
+          })
+        }),
 
       /** Back to the notes shipped in the build, keeping everything logged. */
-      resetNotes: () => update((s) => mergeFromNotes({ ...s, notes: undefined })),
+      resetNotes: () => update((s) => adoptNotes(s, currentPlace(s).id, { notes: undefined })),
 
       replaceState: (next) => setState(next),
 
@@ -377,10 +452,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return best
       },
 
-      historyFor: (exerciseId) => {
+      historyFor: (exerciseId, placeId) => {
         const def = defs[exerciseId]
         if (!def) return []
         return state.sessions
+          .filter((s) => placeId === undefined || placeIdOf(s) === placeId)
           .filter((s) => s.entries.some((e) => e.exerciseId === exerciseId))
           .map((s) => {
             const entry = s.entries.find((e) => e.exerciseId === exerciseId)
@@ -390,6 +466,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               top: Math.max(...sets.map((x) => score(x, def)), 0),
               sets,
               note: s.note,
+              placeId: placeIdOf(s),
             }
           })
           .sort((a, b) => a.at - b.at)

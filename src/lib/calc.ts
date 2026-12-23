@@ -1,4 +1,4 @@
-import type { ExerciseDef, Prefs, Session, WorkSet } from './types'
+import type { ExerciseDef, Gear, Session, WorkSet } from './types'
 
 export const emptySet = (): WorkSet => ({ weight: null, reps: null, seconds: null, drops: [], done: false })
 
@@ -59,6 +59,10 @@ export function unitLabel(def: ExerciseDef): string {
   return def.unit === 'plate' ? 'plate' : 'kg'
 }
 
+/** Whether the weight is a dumbbell, so it means the same thing anywhere. */
+export const usesDumbbells = (def: ExerciseDef): boolean =>
+  def.dumbbell === true || /\bdumbbells?\b/i.test(def.name)
+
 export function formatSet(s: WorkSet, def: ExerciseDef): string {
   const head = (() => {
     if (def.metric === 'time') return `${s.seconds ?? '-'}s`
@@ -66,7 +70,13 @@ export function formatSet(s: WorkSet, def: ExerciseDef): string {
     if (def.metric === 'reps') return `${s.reps ?? '-'}`
     return `${s.weight ?? '-'}x${s.reps ?? '-'}`
   })()
-  const drops = s.drops.map((d) => `${d.weight ?? '-'}x${d.reps ?? '-'}`).join('+')
+  // More reps at the same weight read back the way you'd write them: "10x15+5".
+  const drops = s.drops
+    .map((d, i) => {
+      const before = i === 0 ? s.weight : s.drops[i - 1].weight
+      return d.weight === before ? `${d.reps ?? '-'}` : `${d.weight ?? '-'}x${d.reps ?? '-'}`
+    })
+    .join('+')
   return drops ? `${head}+${drops}` : head
 }
 
@@ -74,32 +84,49 @@ export function formatSets(sets: WorkSet[], def: ExerciseDef): string {
   return sets.map((s) => formatSet(s, def)).join('  ')
 }
 
-export function stepFor(def: ExerciseDef, prefs: Prefs): number {
+export function stepFor(def: ExerciseDef, gear: Gear): number {
   if (def.unit === 'plate') return 1
   if (def.metric === 'time') return 5
   if (def.metric === 'reps') return 1
-  return prefs.weightStep
+  return (usesDumbbells(def) && gear.dumbbellStep) || gear.weightStep
+}
+
+/** What to try next, in words, and what taking it up fills in. */
+export interface Suggestion {
+  text: string
+  patch: Partial<WorkSet>
 }
 
 /**
  * If you cleared the rep ceiling last time, propose the next jump up.
  * Shown as a tappable chip, never applied behind your back.
+ *
+ * On the heaviest dumbbell there is, that jump doesn't exist, so it's one more
+ * rep instead.
  */
-export function suggestion(prev: WorkSet | undefined, def: ExerciseDef, prefs: Prefs): string | null {
+export function suggestion(
+  prev: WorkSet | undefined,
+  def: ExerciseDef,
+  gear: Gear,
+  repCeiling: number,
+): Suggestion | null {
   if (!prev) return null
-  const step = stepFor(def, prefs)
+  const step = stepFor(def, gear)
+  const held = prev.seconds ?? 0
+  const reps = prev.reps ?? 0
   if (def.metric === 'time') {
-    if ((prev.seconds ?? 0) <= 0) return null
-    return `${(prev.seconds ?? 0) + step}s`
+    return held > 0 ? { text: `${held + step}s`, patch: { seconds: held + step } } : null
   }
   if (def.metric === 'reps') {
-    if ((prev.reps ?? 0) <= 0) return null
-    return `${(prev.reps ?? 0) + 1}`
+    return reps > 0 ? { text: `${reps + 1}`, patch: { reps: reps + 1 } } : null
   }
-  if ((prev.reps ?? 0) >= prefs.repCeiling && prev.weight != null) {
-    return `${round(prev.weight + step)} ${unitLabel(def)}`
-  }
-  return null
+  if (reps < repCeiling || prev.weight == null) return null
+
+  const heaviest = (usesDumbbells(def) && gear.maxDumbbell) || Infinity
+  const weight = round(Math.min(prev.weight + step, heaviest))
+  return weight > prev.weight
+    ? { text: `${weight} ${unitLabel(def)}`, patch: { weight } }
+    : { text: `${reps + 1} reps`, patch: { reps: reps + 1 } }
 }
 
 /**
@@ -138,18 +165,21 @@ export function isStalled(history: { top: number }[]): boolean {
  * Somewhere lighter to restart from once a lift has stopped moving: about a
  * tenth off, rounded to a jump you can actually make on the equipment.
  *
+ * Always at least one jump down. A tenth off a 10 kg dumbbell rounds straight
+ * back to 10, which isn't a lighter place to restart from.
+ *
  * Nothing is offered for rep-only exercises — there's no weight to come down
  * to, and telling someone to do fewer pull-ups isn't a plan.
  */
-export function deload(def: ExerciseDef, prefs: Prefs, from: WorkSet | undefined): string | null {
+export function deload(def: ExerciseDef, gear: Gear, from: WorkSet | undefined): string | null {
   if (!from) return null
-  const step = stepFor(def, prefs)
-  const cut = (v: number) => Math.max(step, Math.round((v * 0.9) / step) * step)
-  if (def.metric === 'time' || def.metric === 'weight_time') {
-    return from.seconds ? `${cut(from.seconds)}s` : null
-  }
+  const step = stepFor(def, gear)
+  const cut = (v: number) => round(Math.min(Math.round((v * 0.9) / step) * step, v - step))
   if (def.metric === 'reps') return null
-  return from.weight ? `${round(cut(from.weight))} ${unitLabel(def)}` : null
+  const timed = def.metric === 'time' || def.metric === 'weight_time'
+  const to = cut((timed ? from.seconds : from.weight) ?? 0)
+  if (!(to > 0)) return null
+  return timed ? `${to}s` : `${to} ${unitLabel(def)}`
 }
 
 export const round = (n: number): number => Math.round(n * 100) / 100

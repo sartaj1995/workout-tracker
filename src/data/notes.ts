@@ -3,8 +3,11 @@
  *
  * Format:
  *   Push / Pull / Legs / Upper  day heading
+ *   Pull: Workout 1           the same, with your own name for it
  *   Name - 80x9 75x8 ...      one exercise; "weight x reps", space separated
  *   70x8+55x3+45x3            a "+" chains drop sets onto the same set
+ *   10x15+5                   ... or adds more reps at the same weight
+ *   db 10x12 10x10            "db" before the sets means dumbbells
  *   OR                        links the exercise above and below as a choice
  *   (blank line)              everything after it in that day is optional/extra
  *   ... (some note)           trailing parentheses become the exercise note
