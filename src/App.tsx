@@ -3,6 +3,7 @@ import { DayPreview } from './components/DayPreview'
 import { Home } from './components/Home'
 import { HistoryView } from './components/HistoryView'
 import { Icon, type IconName } from './components/Icon'
+import { PlaceButton, PlaceSheet } from './components/PlacePicker'
 import { ProgressView } from './components/ProgressView'
 import { RestBar } from './components/RestBar'
 import { SessionView } from './components/SessionView'
@@ -41,6 +42,7 @@ export function App() {
   const [tab, setTab] = useState<Tab>('home')
   const [view, setView] = useState<View>('tabs')
   const [day, setDay] = useState<DayId>('push')
+  const [choosingPlace, setChoosingPlace] = useState(false)
 
   // Google's browser sign-in hands out an access token good for about an hour
   // and no way to renew it unattended, so most workouts finish with a dead one.
@@ -104,6 +106,7 @@ export function App() {
           {tab === 'home' ? <span className="eyebrow">{today}</span> : null}
           <h1>{TITLES[tab]}</h1>
         </div>
+        {tab === 'home' ? <PlaceButton onClick={() => setChoosingPlace(true)} /> : null}
       </header>
 
       {tab === 'home' ? (
@@ -120,7 +123,13 @@ export function App() {
       ) : null}
       {tab === 'history' ? <HistoryView /> : null}
       {tab === 'progress' ? <ProgressView /> : null}
-      {tab === 'settings' ? <SettingsView onTestAlert={rest.preview} /> : null}
+      {tab === 'settings' ? (
+        <SettingsView onTestAlert={rest.preview} onPlaces={() => setChoosingPlace(true)} />
+      ) : null}
+
+      {/* Out here rather than beside its button: the header blurs what's behind
+          it, and that makes it the frame anything fixed inside it hangs from. */}
+      {choosingPlace ? <PlaceSheet onClose={() => setChoosingPlace(false)} /> : null}
 
       <RestBar rest={rest} />
 

@@ -183,6 +183,118 @@ textarea {
   background: var(--surface-2);
 }
 
+/* ============ places ============ */
+
+/* Beside the title, and it gives way first: a hotel's full name is longer than
+   a phone is wide. */
+.place-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 58%;
+  min-height: 44px;
+  padding: 0 var(--s-3);
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.place-btn:active {
+  background: var(--surface-2);
+}
+
+.place-btn svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.place-btn__name,
+.start-label small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.start-label {
+  min-width: 0;
+  display: grid;
+  justify-items: center;
+  line-height: 1.15;
+}
+
+.start-label small {
+  max-width: 100%;
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.place-row {
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+}
+
+.place-row:last-child {
+  border-bottom: none;
+}
+
+.place-row__go {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: 11px var(--s-3);
+  text-align: left;
+}
+
+.place-row__go > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.place-row--here .place-row__go > svg {
+  color: var(--success);
+}
+
+.place-row__go:active,
+.place-row__edit:active {
+  background: var(--surface-2);
+}
+
+.place-row__body {
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+
+.place-row__name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.place-row__meta {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.place-row__edit {
+  flex: none;
+  width: 48px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+
 /* ============ section headings ============ */
 
 .section-title {
@@ -1494,6 +1606,10 @@ body:has(.rest) .undo {
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  text-align: center;
+  line-height: 1.15;
+  overflow: hidden;
+  overflow-wrap: anywhere;
   background: color-mix(in srgb, var(--dc, var(--primary)) 18%, transparent);
   color: var(--dc, var(--primary));
 }
@@ -1510,6 +1626,11 @@ body:has(.rest) .undo {
   display: block;
   font-weight: 600;
   font-size: 15px;
+}
+
+.hist__place {
+  font-weight: 500;
+  color: var(--muted);
 }
 
 .hist__meta {
@@ -1709,6 +1830,17 @@ body:has(.rest) .undo {
   border: 1px solid var(--border-strong);
   text-align: center;
   font-variant-numeric: tabular-nums;
+}
+
+.setting-select {
+  width: 200px;
+  height: 44px;
+  flex: none;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  padding: 0 var(--s-2);
 }
 
 .toggle {

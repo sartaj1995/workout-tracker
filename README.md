@@ -70,6 +70,7 @@ at all.
 | 🏸 **Other activities** | Played squash instead? Log it in one tap. It counts towards your week and streak, so a rest day and a squash day don't look identical — but it never changes which gym session is up next. |
 | 📈 **Progress & history** | Estimated 1RM per exercise, kilos moved per session, every saved workout, and an 8-week training grid. |
 | 📱 **Edit exercises from the gym floor** | The machine you didn't know they had goes in from your phone, no laptop and no deploy. Rename one and it asks whether it's the same lift, so its history follows it. |
+| 📍 **More than one gym** | Each place keeps its own exercises, plates and last-time numbers. Your streak, your history and what's up next go with you. |
 | ☁️ **Optional Drive backup** | Your data, in your own Google Drive, in a folder only this app can see. Off by default. |
 
 <div align="center">
@@ -197,14 +198,17 @@ Cable crunch - 40x15 40x12
 | You write | It means |
 | --- | --- |
 | `Push` / `Pull` / `Legs` / `Upper` | A day heading |
+| `Pull: Workout 1` | The same day, under your own name for it |
 | `Name - 80x9 75x8` | An exercise, then `weight x reps` for each set |
 | `70x8+55x3` | `+` chains drop sets onto one set |
+| `10x15+5` | Five more reps at the same weight, done differently |
 | `OR` between two lines | The two are alternatives you pick between |
 | A blank line inside a day | Everything under it is optional / extra work |
 | `... (note)` after the sets | Becomes that exercise's note |
 | A bare name with no ` - ` | Reuses an exercise from an earlier day — same history |
 | `110s` or `20x45s` | A timed hold, or a carry measured in weight × seconds |
 | `plate` before the sets | The numbers are pin positions rather than kilos |
+| `db` before the sets | Dumbbells, so the app knows when a gym runs out of heavier ones |
 
 Those starting numbers are just seeds; the app takes over from your first logged
 session. Machines numbered by plate, and lifts counted in reps or seconds

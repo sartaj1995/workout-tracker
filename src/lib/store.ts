@@ -1,8 +1,21 @@
 import { createContext, useContext } from 'react'
-import type { Activity, AppState, DayId, ExerciseDef, Prefs, Session, WorkSet } from './types'
+import type {
+  Activity,
+  AppState,
+  DayId,
+  ExerciseDef,
+  Gear,
+  Place,
+  Prefs,
+  Session,
+  WorkSet,
+} from './types'
 
 export interface Store {
   state: AppState
+  /** Where you are: the exercises, equipment and last-time numbers in force. */
+  place: Place
+  /** Every exercise at every place, for anything that renders history. */
   defs: Record<string, ExerciseDef>
   update: (fn: (s: AppState) => AppState) => void
   startSession: (day: DayId) => void
@@ -38,16 +51,32 @@ export interface Store {
   /** Mark an exercise as counting double towards workload. */
   setPerSide: (exerciseId: string, on: boolean) => void
   setPrefs: (patch: Partial<Prefs>) => void
+  /** Bar, plates and weight jump, at the place you're at. */
+  setGear: (patch: Partial<Gear>) => void
+  /** Discards a running workout, so ask first. */
+  switchPlace: (id: string) => void
+  /** `renames` also carries which exercises are shared with another place. */
+  addPlace: (place: Place, text: string, renames: Record<string, string>) => void
+  renamePlace: (id: string, name: string) => void
+  /** Neither this nor removePlace does anything to the place you're at. */
+  setPlaceArchived: (id: string, archived: boolean) => void
+  /** Only for one nothing was logged at — see `isUnused`. */
+  removePlace: (id: string) => void
   reloadNotes: () => void
   /** Adopt edited notes. `renames` maps a new name's slug to the id it keeps. */
   saveNotes: (text: string, renames: Record<string, string>) => void
   resetNotes: () => void
   replaceState: (next: AppState) => void
+  /** Across every place: a best is yours, wherever you set it. */
   bestEver: (exerciseId: string) => number
-  /** One point per session, oldest first. `note` is what you wrote that day. */
+  /**
+   * One point per session, oldest first. `note` is what you wrote that day.
+   * Give a place to leave out what you did elsewhere.
+   */
   historyFor: (
     exerciseId: string,
-  ) => { at: number; top: number; sets: WorkSet[]; note?: string }[]
+    placeId?: string,
+  ) => { at: number; top: number; sets: WorkSet[]; note?: string; placeId: string }[]
 }
 
 export const StoreCtx = createContext<Store | null>(null)

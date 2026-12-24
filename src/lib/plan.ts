@@ -1,4 +1,4 @@
-import type { AppState, DayId, ExerciseDef } from './types'
+import type { DayId, ExerciseDef, Place } from './types'
 
 /**
  * Which side of an OR pair leads is remembered per day, not globally: the same
@@ -16,9 +16,13 @@ export const pickKey = (day: DayId, choiceId: string) => `${day}|${choiceId}`
  * exercise can appear on more than one day — Upper reuses lifts from Push and
  * Pull — and each day has its own running order.
  */
-export function resolveDay(state: AppState, day: DayId, optional: boolean): ExerciseDef[] {
-  const plan = state.dayPlan?.[day] ?? []
-  const byId = new Map(state.catalog.map((d) => [d.id, d]))
+export function resolveDay(
+  place: Pick<Place, 'dayPlan' | 'catalog' | 'choicePicks'>,
+  day: DayId,
+  optional: boolean,
+): ExerciseDef[] {
+  const plan = place.dayPlan[day] ?? []
+  const byId = new Map(place.catalog.map((d) => [d.id, d]))
   const out: ExerciseDef[] = []
   const seenGroups = new Set<string>()
 
@@ -35,9 +39,9 @@ export function resolveDay(state: AppState, day: DayId, optional: boolean): Exer
 
     if (seenGroups.has(choiceId)) continue
     seenGroups.add(choiceId)
-    const members = state.catalog.filter((x) => x.choiceId === choiceId && !x.retired)
+    const members = place.catalog.filter((x) => x.choiceId === choiceId && !x.retired)
     if (members.length === 0) continue
-    out.push(members.find((m) => m.id === state.choicePicks[pickKey(day, choiceId)]) ?? members[0])
+    out.push(members.find((m) => m.id === place.choicePicks[pickKey(day, choiceId)]) ?? members[0])
   }
 
   return out

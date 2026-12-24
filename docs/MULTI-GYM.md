@@ -1,7 +1,9 @@
 # Design note: more than one gym
 
-Not built. Written while the question was fresh, so that when a second gym
-actually happens the thinking doesn't have to start from nothing.
+**Built.** Written in September 2026, before there was a second gym, and followed
+closely when one turned up that December. The note is left as it was;
+[what building it changed](#what-building-it-changed) is at the end. For how to
+use it, see the [manual](MANUAL.md#training-in-more-than-one-place).
 
 **The question.** You start training somewhere else as well. Some exercises
 have the same names, some don't, and the numbers on a machine called "Chest
@@ -18,6 +20,7 @@ with a machine of the same name would collide.
 - [The interesting part: is it the same exercise?](#the-interesting-part-is-it-the-same-exercise)
 - [What it touches](#what-it-touches)
 - [When to build it](#when-to-build-it)
+- [What building it changed](#what-building-it-changed)
 
 ---
 
@@ -155,3 +158,40 @@ wrong.
 
 Nothing in the code today paints you into a corner. That's the point of writing
 this down rather than building it.
+
+---
+
+## What building it changed
+
+The seam held: a place scopes the plan, you own the history. Six things the
+note missed or got differently.
+
+**Last-time numbers belong to the place, even for a shared exercise.** The note
+never mentioned `seeds`. They look like history, but what they answer is "what
+do I load next", and a smaller gym's rack may not have it. So a shared dumbbell
+press has one history and two sets of ghost numbers.
+
+**So does "not moving".** Judged across places, every session on a lighter rack
+counts as a failure to beat the heavier one. A best is still a best anywhere.
+
+**It's called a place, not a plan.** The argument for "plan" was that it also
+covers a deload block. But the question you can answer walking in is where you
+are.
+
+**A workout logged in the wrong place had to be movable.** The switcher remembers
+rather than asks, so sometimes you'll forget it. Moving one maps each exercise to
+its namesake at the other place, and leaves alone the ones that have none.
+
+**A name can't say whether to share.** The first real notes had a rear delt fly
+that was dumbbells in one gym and a machine in another. So notes can now mark
+dumbbells with `db`, and sharing is only assumed when both sides are known to be
+dumbbells or bodyweight. The same mark lets a place cap its suggestions at the
+heaviest pair it has.
+
+**Not every gym has the same days.** One had two workouts that weren't Push or
+Pull. A heading can carry its own name, like `Pull: Workout 1`, which keeps the
+rotation working without a second set of days to track.
+
+The sharing mechanism is the one predicted here: an entry in `renames`, pointing
+at an id another place minted. No session was rewritten. One without a `placeId`
+belongs to the first place.

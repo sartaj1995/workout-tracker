@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { emptySet, formatDate, isoDay, timeOnDay, unitLabel } from '../lib/calc'
+import { emptySet, formatDate, isoDay, plural, timeOnDay, unitLabel } from '../lib/calc'
+import { entriesAt, placeIdOf } from '../lib/places'
 import { useStore } from '../lib/store'
 import type { ExerciseDef, Session, WorkSet } from '../lib/types'
 import { Icon } from './Icon'
@@ -240,6 +241,79 @@ export function EditSessionDate({
                   ? undefined
                   : started + (session.finishedAt - session.startedAt),
             })
+            onClose()
+          }}
+        >
+          Save
+        </button>
+      </div>
+    </Sheet>
+  )
+}
+
+/**
+ * Correcting where a workout happened, for the day you forgot to switch.
+ *
+ * Says what will change before it does, because the two halves behave
+ * differently: an exercise the other place also has moves onto that one's
+ * history, and one it doesn't have can only stay as it is.
+ */
+export function EditSessionPlace({
+  session,
+  onClose,
+}: {
+  session: Session
+  onClose: () => void
+}) {
+  const store = useStore()
+  const from = placeIdOf(session)
+  const [to, setTo] = useState(from)
+  const target = store.state.places.find((p) => p.id === to)
+
+  const entries = target ? entriesAt(session.entries, store.defs, target) : session.entries
+  const known = new Set(target?.catalog.map((d) => d.id))
+  const strays = entries.filter((e) => !known.has(e.exerciseId))
+
+  return (
+    <Sheet title="Where was this?" onClose={onClose}>
+      <p className="small muted" style={{ marginTop: 0 }}>
+        The sets stay exactly as they are. Exercises both places have move across, and last-time
+        numbers are worked out again at each.
+      </p>
+
+      <div className="setting">
+        <label htmlFor="session-place">Place</label>
+        <select
+          id="session-place"
+          className="setting-select"
+          value={to}
+          onChange={(e) => setTo(e.target.value)}
+        >
+          {store.state.places.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {to !== from && strays.length ? (
+        <p className="tiny muted">
+          {target?.name} doesn't have {strays.map((e) => store.defs[e.exerciseId]?.name).join(', ')}.{' '}
+          {plural(strays.length, 'exercise')} will stay under the old place's history.
+        </p>
+      ) : null}
+
+      <div className="row" style={{ marginTop: 12 }}>
+        <button className="btn ghost" onClick={onClose}>
+          Cancel
+        </button>
+        <div className="spacer" />
+        <button
+          className="btn primary"
+          disabled={to === from}
+          onClick={() => {
+            store.saveSession({ ...session, placeId: to, entries })
             onClose()
           }}
         >

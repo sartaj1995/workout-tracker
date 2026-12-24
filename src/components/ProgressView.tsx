@@ -13,6 +13,7 @@ import {
   sessionsSinceBest,
   unitLabel,
 } from '../lib/calc'
+import { dayLabel, placeIdOf } from '../lib/places'
 import { useStore } from '../lib/store'
 import { DAY_COLOR } from '../lib/theme'
 import type { DayId, ExerciseDef } from '../lib/types'
@@ -151,11 +152,14 @@ function Chart({
  */
 function PointDetail({
   at,
+  where,
   headline,
   detail,
   note,
 }: {
   at: number
+  /** Named only when the chart mixes places. */
+  where?: string
   headline: string
   detail?: string
   note?: string
@@ -163,7 +167,10 @@ function PointDetail({
   return (
     <div className="point-detail">
       <div className="point-detail__head">
-        <span>{formatDate(at)}</span>
+        <span>
+          {formatDate(at)}
+          {where ? ` · ${where}` : ''}
+        </span>
         <b>{headline}</b>
       </div>
       {detail ? <div className="point-detail__sets">{detail}</div> : null}
@@ -181,10 +188,27 @@ function PointDetail({
   )
 }
 
+const EVERYWHERE = '*'
+
 export function ProgressView() {
   const store = useStore()
+  const { places, sessions } = store.state
   const [mode, setMode] = useState<'lifts' | 'workload' | 'bests'>('lifts')
-  const withHistory = store.state.catalog.filter((d) => store.historyFor(d.id).length > 0)
+
+  /**
+   * One place at a time, starting with the one you're at. Two gyms' numbers on
+   * a single line mostly chart which gym you were in.
+   */
+  const several = places.length > 1
+  const loggedAt = (id: string) => sessions.some((s) => placeIdOf(s) === id)
+  const [scope, setScope] = useState(() =>
+    several && !loggedAt(store.place.id) ? EVERYWHERE : store.place.id,
+  )
+  // Tonnage belongs to the equipment, so Workload never adds places together.
+  const showing = mode === 'workload' && scope === EVERYWHERE ? store.place.id : scope
+  const at = showing === EVERYWHERE ? undefined : showing
+
+  const withHistory = Object.values(store.defs).filter((d) => store.historyFor(d.id, at).length > 0)
   const [picked, setPicked] = useState(withHistory[0]?.id ?? '')
 
   /** Picking an exercise anywhere always lands you on its chart. */
@@ -193,7 +217,18 @@ export function ProgressView() {
     setMode('lifts')
   }
 
-  if (withHistory.length === 0) {
+  /** Two machines can share a name, and side by side they need telling apart. */
+  const nameOf = (def: ExerciseDef) => {
+    if (at !== undefined || !withHistory.some((d) => d.id !== def.id && d.name === def.name)) {
+      return def.name
+    }
+    const names = places
+      .filter((p) => store.historyFor(def.id, p.id).length > 0)
+      .map((p) => p.name)
+    return `${def.name} · ${names.join(', ')}`
+  }
+
+  if (sessions.length === 0) {
     return (
       <div className="empty">
         Nothing to chart yet. Save two workouts with the same exercise and its curve shows up here.
@@ -215,12 +250,42 @@ export function ProgressView() {
         </button>
       </div>
 
-      {mode === 'lifts' ? (
-        <Lifts withHistory={withHistory} picked={picked} onPick={jumpTo} />
+      {several ? (
+        <select
+          className="picker"
+          aria-label="Which place to show"
+          value={showing}
+          onChange={(e) => setScope(e.target.value)}
+        >
+          {places
+            .filter((p) => p.id === showing || !p.archived || loggedAt(p.id))
+            .map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          {mode === 'workload' ? null : <option value={EVERYWHERE}>Everywhere</option>}
+        </select>
+      ) : null}
+
+      {withHistory.length === 0 ? (
+        <div className="empty">
+          Nothing logged at {places.find((p) => p.id === showing)?.name} yet. Save a workout there
+          and it shows up here.
+        </div>
+      ) : mode === 'lifts' ? (
+        <Lifts
+          withHistory={withHistory}
+          at={at}
+          nameOf={nameOf}
+          picked={picked}
+          onPick={jumpTo}
+          onEverywhere={() => setScope(EVERYWHERE)}
+        />
       ) : mode === 'workload' ? (
-        <Workload />
+        <Workload at={showing} />
       ) : (
-        <Bests withHistory={withHistory} onPick={jumpTo} />
+        <Bests withHistory={withHistory} at={at} nameOf={nameOf} onPick={jumpTo} />
       )}
     </div>
   )
@@ -228,39 +293,58 @@ export function ProgressView() {
 
 function Lifts({
   withHistory,
+  at,
+  nameOf,
   picked,
   onPick,
+  onEverywhere,
 }: {
   withHistory: ExerciseDef[]
+  /** The place being shown, or undefined for all of them together. */
+  at: string | undefined
+  nameOf: (def: ExerciseDef) => string
   picked: string
   onPick: (id: string) => void
+  onEverywhere: () => void
 }) {
   const store = useStore()
+  const { places } = store.state
+  const placeName = (id: string) => places.find((p) => p.id === id)?.name ?? id
 
   /**
    * Everything that has stopped going up, worst first. Leads the tab because
    * it's the only thing on this screen that asks you to do something — the
    * charts below tell you how it's going, this tells you what to change.
+   *
+   * Only ever judged within one place. With places mixed, a week on a smaller
+   * rack looks exactly like a lift that has stopped moving.
    */
-  const stalled = withHistory
-    .map((d) => ({ def: d, since: sessionsSinceBest(store.historyFor(d.id)), history: store.historyFor(d.id) }))
-    .filter((x) => isStalled(x.history))
-    .sort((a, b) => b.since - a.since)
+  const stalled =
+    at === undefined
+      ? []
+      : withHistory
+          .map((d) => ({ def: d, history: store.historyFor(d.id, at) }))
+          .filter((x) => isStalled(x.history))
+          .map((x) => ({ def: x.def, since: sessionsSinceBest(x.history) }))
+          .sort((a, b) => b.since - a.since)
 
   const id = withHistory.some((d) => d.id === picked) ? picked : withHistory[0].id
   const def = store.defs[id]
-  const history = store.historyFor(id)
+  const history = store.historyFor(id, at)
+  const stuck = at !== undefined && isStalled(history)
+  const elsewhere = store.historyFor(id).length - history.length
   const first = history[0]
   const latest = history[history.length - 1]
   const best = Math.max(...history.map((h) => h.top))
   const change = first && first.top > 0 ? ((latest.top - first.top) / first.top) * 100 : 0
   const since = sessionsSinceBest(history)
-  const rest = deload(def, store.state.prefs, latest.sets[0])
+  const here = places.find((p) => p.id === at)
+  const { gear } = here ?? store.place
+  const rest = deload(def, gear, latest.sets[0])
   // Held as a timestamp rather than an index so switching exercise simply
   // stops matching, instead of pointing at whatever now sits in that slot.
   const [selAt, setSelAt] = useState<number | null>(null)
   const sel = history.findIndex((h) => h.at === selAt)
-
 
   return (
     <>
@@ -291,10 +375,10 @@ function Lifts({
           const group = withHistory.filter((d) => d.day === day.id)
           if (group.length === 0) return null
           return (
-            <optgroup key={day.id} label={day.label}>
+            <optgroup key={day.id} label={dayLabel(here, day.id)}>
               {group.map((d) => (
                 <option key={d.id} value={d.id}>
-                  {d.name}
+                  {nameOf(d)}
                 </option>
               ))}
             </optgroup>
@@ -320,7 +404,7 @@ function Lifts({
         </div>
       </div>
 
-      {isStalled(history) ? (
+      {stuck ? (
         <div className="banner">
           <Icon name="alert" size={16} />
           <span>
@@ -349,16 +433,25 @@ function Lifts({
         {sel >= 0 ? (
           <PointDetail
             at={history[sel].at}
+            where={at === undefined ? placeName(history[sel].placeId) : undefined}
             headline={`${round(history[sel].top)} ${def.metric === 'weight_reps' ? unitLabel(def) : ''}`.trim()}
             detail={formatSets(history[sel].sets, def)}
             note={history[sel].note}
           />
         ) : null}
-        {history.length >= 2 && !isStalled(history) ? (
+        {at !== undefined && history.length >= 2 && !stuck ? (
           <div className="tiny muted">
             {since === 0
               ? 'Your best is the most recent session.'
               : `${plural(since, 'session')} since your best — flagged here after ${STALL_AFTER}.`}
+          </div>
+        ) : null}
+        {elsewhere > 0 ? (
+          <div className="tiny muted">
+            {plural(elsewhere, 'more session')} at other places.{' '}
+            <button className="linkish" onClick={onEverywhere}>
+              Show everywhere
+            </button>
           </div>
         ) : null}
       </div>
@@ -367,7 +460,10 @@ function Lifts({
       <div className="card">
         {[...history].reverse().map((h) => (
           <div className="log-line" key={h.at}>
-            <span className="n">{formatDate(h.at)}</span>
+            <span className="n">
+              {formatDate(h.at)}
+              {at === undefined ? ` · ${placeName(h.placeId)}` : ''}
+            </span>
             <span className="v">{formatSets(h.sets, def)}</span>
             {h.note ? <span className="log-line__note">{h.note}</span> : null}
           </div>
@@ -391,16 +487,20 @@ const FRESH_DAYS = 21
  */
 function Bests({
   withHistory,
+  at,
+  nameOf,
   onPick,
 }: {
   withHistory: ExerciseDef[]
+  at: string | undefined
+  nameOf: (def: ExerciseDef) => string
   onPick: (id: string) => void
 }) {
   const store = useStore()
 
   const bests = withHistory
     .map((def) => {
-      const history = store.historyFor(def.id)
+      const history = store.historyFor(def.id, at)
       const best = history.reduce((a, b) => (b.top >= a.top ? b : a))
       return { def, ...best, sessions: history.length }
     })
@@ -432,7 +532,7 @@ function Bests({
           <button key={b.def.id} className="best-row" onClick={() => onPick(b.def.id)}>
             <span className="best-row__body">
               <span className="best-row__name">
-                {b.def.name}
+                {nameOf(b.def)}
                 {b.at >= cutoff ? <span className="best-row__fresh">new</span> : null}
               </span>
               <span className="best-row__sets">{formatSets(b.sets, b.def)}</span>
@@ -456,18 +556,20 @@ function Bests({
  *
  * Never all days on one line: a Legs session moves several times the tonnage
  * of a Push one, so mixing them makes a sawtooth that tracks which day it was
- * rather than whether you're doing more.
+ * rather than whether you're doing more. Never two places either, for the same
+ * reason: different machines move different tonnage for the same effort.
  */
-function Workload() {
+function Workload({ at }: { at: string }) {
   const store = useStore()
-  const { sessions } = store.state
+  const { sessions, places } = store.state
+  const place = places.find((p) => p.id === at)
 
   // Sets and exercises come along because they're usually the explanation for
   // a low point — a session cut short is the same lifts with a set missing
   // from each, and the count says so before the note has to.
   const seriesFor = (day: DayId) =>
     sessions
-      .filter((s) => s.day === day)
+      .filter((s) => s.day === day && placeIdOf(s) === at)
       .map((s) => ({
         at: s.finishedAt ?? s.startedAt,
         top: sessionVolume(s, store.defs),
@@ -509,7 +611,7 @@ function Workload() {
       <div className="choice" style={{ padding: '0 0 var(--s-3)' }}>
         {trained.map((d) => (
           <button key={d.id} className={d.id === pick ? 'on' : ''} onClick={() => setDay(d.id)}>
-            {d.label}
+            {dayLabel(place, d.id)}
           </button>
         ))}
       </div>
@@ -542,13 +644,12 @@ function Workload() {
         </div>
         {points.length < 2 ? (
           <div className="small muted">
-            One session logged. The line appears after the next {trained.find((d) => d.id === pick)?.label}{' '}
-            workout.
+            One session logged. The line appears after the next {dayLabel(place, pick)} workout.
           </div>
         ) : (
           <Chart
             points={points}
-            label={`${pick} workload`}
+            label={`${dayLabel(place, pick)} workload`}
             selected={sel}
             onSelect={(i) => setSelAt(points[i].at)}
           />

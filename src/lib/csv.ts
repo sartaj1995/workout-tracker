@@ -1,4 +1,5 @@
 import { isoDay, score } from './calc'
+import { currentPlace, defsAcross, placeIdOf } from './places'
 import type { AppState, ExerciseDef, WorkSet } from './types'
 
 /**
@@ -29,6 +30,8 @@ const COLUMNS = [
   'score',
   'volume_kg',
   'workout_note',
+  // Last, so a spreadsheet built on the older columns still lines up.
+  'place',
 ] as const
 
 /**
@@ -55,7 +58,7 @@ function rowVolume(def: ExerciseDef | undefined, weight: number | null, reps: nu
 }
 
 export function toCsv(state: AppState): string {
-  const defs = Object.fromEntries(state.catalog.map((d) => [d.id, d])) as Record<string, ExerciseDef>
+  const defs = defsAcross(state.places, currentPlace(state))
   const rows: string[] = [COLUMNS.join(',')]
 
   // Oldest first: a spreadsheet reads a time series downwards, and the app
@@ -66,6 +69,7 @@ export function toCsv(state: AppState): string {
 
   for (const session of sessions) {
     const date = isoDay(session.startedAt)
+    const place = state.places.find((p) => p.id === placeIdOf(session))?.name ?? placeIdOf(session)
     for (const entry of session.entries) {
       const def = defs[entry.exerciseId]
       entry.sets.forEach((set: WorkSet, i) => {
@@ -93,6 +97,7 @@ export function toCsv(state: AppState): string {
             def ? round2(score(set, def)) : '',
             rowVolume(def, set.weight, set.reps),
             session.note,
+            place,
           ]
             .map(cell)
             .join(','),
@@ -112,6 +117,7 @@ export function toCsv(state: AppState): string {
               '',
               rowVolume(def, drop.weight, drop.reps),
               session.note,
+              place,
             ]
               .map(cell)
               .join(','),
