@@ -1,3 +1,4 @@
+import { STARTER_GYMS, type StarterGym } from '../data/gyms'
 import { RAW_NOTES } from '../data/notes'
 import { parseNotes, slugify } from '../data/parse'
 import { MAIN, placeIdOf, scopeOf } from './places'
@@ -94,6 +95,42 @@ function mainPlace(): Place {
   }
 }
 
+function starterPlace(gym: StarterGym, places: Place[]): Place {
+  const main = places.find((p) => p.id === MAIN)
+  // The first place's notes may have been edited since, so only share with an
+  // exercise that's really there.
+  const shared = Object.entries(gym.shared).filter(([, id]) =>
+    main?.catalog.some((d) => d.id === id),
+  )
+  const base = emptyPlace(gym.name)
+  return rebuildPlace(
+    {
+      ...base,
+      id: gym.id,
+      gear: { ...base.gear, ...gym.gear },
+      notes: gym.notes.trim(),
+      renames: Object.fromEntries(shared),
+    },
+    places,
+  )
+}
+
+/**
+ * Add any gym from the build this phone hasn't been given yet.
+ *
+ * `had` is what makes it once per gym rather than once per load: without it,
+ * one you removed would be back the next time the app opened.
+ */
+function withStarters(places: Place[], had: string[] = []): Pick<AppState, 'places' | 'starters'> {
+  const missing = STARTER_GYMS.filter(
+    (g) => !had.includes(g.id) && !places.some((p) => p.id === g.id),
+  )
+  return {
+    places: [...places, ...missing.map((g) => starterPlace(g, places))],
+    starters: [...new Set([...had, ...STARTER_GYMS.map((g) => g.id)])],
+  }
+}
+
 /**
  * A place's notes, written so they mean the same thing somewhere else.
  *
@@ -120,7 +157,7 @@ export function portableNotes(place: Place): string {
 export function freshState(): AppState {
   return {
     version: 2,
-    places: [mainPlace()],
+    ...withStarters([mainPlace()]),
     placeId: MAIN,
     sessions: [],
     activities: [],
@@ -159,26 +196,29 @@ function placeFromOldState(old: OnePlaceState): Place {
 
 /** Anything ever saved or exported, brought up to the current shape. */
 function hydrate(parsed: Partial<AppState> & OnePlaceState): AppState {
-  const places = parsed.places?.length ? parsed.places : [placeFromOldState(parsed)]
+  const saved = parsed.places?.length ? parsed.places : [placeFromOldState(parsed)]
+  // Rebuild when the notes in force have moved on — which is a redeploy of
+  // notes.ts if you've never edited them, and nothing at all once you have.
+  const current = saved.map((p) =>
+    p.notesHash === hashNotes(effectiveNotes(p)) ? p : rebuildPlace(p, saved),
+  )
+  const { places, starters } = withStarters(current, parsed.starters)
   const active = parsed.active ?? null
   // A running workout decides where you are; the two must never disagree.
   const wanted = active ? placeIdOf(active) : parsed.placeId
-  const saved: Partial<Prefs> = parsed.prefs ?? {}
+  const prefs: Partial<Prefs> = parsed.prefs ?? {}
 
   return {
     version: 2,
-    // Rebuild when the notes in force have moved on — which is a redeploy of
-    // notes.ts if you've never edited them, and nothing at all once you have.
-    places: places.map((p) =>
-      p.notesHash === hashNotes(effectiveNotes(p)) ? p : rebuildPlace(p, places),
-    ),
+    places,
+    starters,
     placeId: places.find((p) => p.id === wanted)?.id ?? places[0].id,
     sessions: parsed.sessions ?? [],
     activities: parsed.activities ?? [],
     active,
     // Key by key, so equipment that used to live in here doesn't ride along.
     prefs: Object.fromEntries(
-      Object.entries(DEFAULT_PREFS).map(([k, v]) => [k, saved[k as keyof Prefs] ?? v]),
+      Object.entries(DEFAULT_PREFS).map(([k, v]) => [k, prefs[k as keyof Prefs] ?? v]),
     ) as unknown as Prefs,
   }
 }

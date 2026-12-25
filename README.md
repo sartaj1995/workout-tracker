@@ -210,6 +210,11 @@ Cable crunch - 40x15 40x12
 | `plate` before the sets | The numbers are pin positions rather than kilos |
 | `db` before the sets | Dumbbells, so the app knows when a gym runs out of heavier ones |
 
+Two smaller gyms come with the app as *Gym 1* and *Gym 2*. They're in
+[`src/data/gyms.ts`](src/data/gyms.ts), in the same format. Swap in your own, or
+make the list empty. Give them real names in the app rather than in that file if
+your copy of the project is public.
+
 Those starting numbers are just seeds; the app takes over from your first logged
 session. Machines numbered by plate, and lifts counted in reps or seconds
 instead of kilos, go in `OVERRIDES` at the bottom of the same file — the
@@ -285,9 +290,9 @@ need any of them to start:
   the handful of decisions that explain the odd behaviours: substitute days that
   don't advance the rotation, one exercise shared across two days, and why
   editing your notes resets an in-app choice.
-- **[More than one gym](docs/MULTI-GYM.md)** — a design note for a feature that
-  doesn't exist yet. What would have to change to train at two places whose
-  machines share names, and why the answer isn't a second copy of the app.
+- **[More than one gym](docs/MULTI-GYM.md)** — the design note behind training in
+  several places. What had to change when two gyms have machines with the same
+  name, and why the answer wasn't a second copy of the app.
 
 ---
 
