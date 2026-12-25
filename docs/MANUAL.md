@@ -139,6 +139,16 @@ Start button names it too, which is your last chance to notice you forgot.
 So a Push day in one city still makes Pull the one that's due in the next, and
 the grey numbers are always ones you lifted on the equipment in front of you.
 
+### Gym 1 and Gym 2
+
+Two smaller gyms come with the app, already filled in. Tap the pencil beside one
+to give it its real name, which is saved on your phone and in your own backups,
+and nowhere else. That's why they're only numbered in the code: the project is
+public, and a real name there would say where you train.
+
+Each is added once. Edit it like any other place, or remove it if it's no use to
+you, and it won't come back or change with an update.
+
 ### Adding one
 
 Give it a name, then either copy the exercises from a place you already have or
@@ -564,6 +574,7 @@ with no heading at all isn't shown.
 ```
 src/
   data/notes.ts      your notes, verbatim
+  data/gyms.ts       other gyms the app comes with, numbered rather than named
   data/parse.ts      notes -> exercise catalog
   lib/types.ts       data model
   lib/calc.ts        1RM, volume, plate maths, progression hints

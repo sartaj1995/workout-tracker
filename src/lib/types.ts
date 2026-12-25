@@ -149,7 +149,7 @@ export interface Place {
   /**
    * Notes edited inside the app. Once this exists it is the source of truth —
    * the copy shipped in the build stays as the starting point, and Settings
-   * can put you back on it. Only the first place has a copy in the build, so
+   * can put you back on it. Only the first place keeps following the build, so
    * every other one always has this.
    */
   notes?: string
@@ -189,6 +189,11 @@ export interface AppState {
   places: Place[]
   /** Where you are now. A running workout always belongs to this place. */
   placeId: string
+  /**
+   * Gyms from the build that have already been added, by id. Kept separately
+   * from `places` so that one you remove stays removed.
+   */
+  starters: string[]
   sessions: Session[]
   activities: Activity[]
   active: Session | null
